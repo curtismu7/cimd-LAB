@@ -21,6 +21,8 @@ beforeEach(() => {
 });
 
 describe('presenter mode keys', () => {
+  // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
+  beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
   const press = (key, init = {}, target = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
   const presenting = () => screen.getByTestId('presenter').getAttribute('aria-pressed') === 'true';
 
@@ -110,6 +112,8 @@ describe('tabs and cross-cutting chrome', () => {
 });
 
 describe('tablist follows the ARIA tab pattern', () => {
+  // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
+  beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
   const names = ['Learn', 'PingFederate as server', 'Lab as server', 'H2 2026: gateway and CIMD', 'Stories', 'Talk track'];
   const tab = (name) => screen.getByRole('tab', { name });
 
@@ -211,7 +215,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
     expect(modal).toHaveTextContent('UNVERIFIED on our tenant');
   });
 
-  it('Real-on-load race: MOCK shows first, is dismissed, and REAL still appears once /api/info answers', async () => {
+  it('mode not known yet: no modal while /api/info is pending, then REAL (no MOCK flash)', async () => {
     let release;
     const gate = new Promise((r) => { release = r; });
     vi.stubGlobal('fetch', vi.fn(async (url) => {
@@ -219,13 +223,24 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
       if (url === '/api/info') { await gate; return json({ source: 'real', mode: 'real', realAvailable: true }); }
       return json({ ok: true });
     }));
-    const user = userEvent.setup();
     render(<App />);
-    expect(await screen.findByTestId('mode-modal')).toHaveAttribute('data-mode', 'mock');
-    await user.click(screen.getByTestId('mode-modal-ok'));
+    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await act(async () => {});
     expect(screen.queryByTestId('mode-modal')).toBeNull();
     release();
     await waitFor(() => expect(screen.getByTestId('mode-modal')).toHaveAttribute('data-mode', 'real'));
+  });
+
+  it('mode not known (/api/info fails): no modal at all', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (url === '/api/config') return json({ mode: 'local', pfBase: 'https://pf.example:9031' });
+      if (url === '/api/info') return json({ error: 'down' }, 500);
+      return json({ ok: true });
+    }));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await act(async () => {});
+    expect(screen.queryByTestId('mode-modal')).toBeNull();
   });
 
   it('Got it closes it, and a remount in the same session does not bring it back', async () => {
