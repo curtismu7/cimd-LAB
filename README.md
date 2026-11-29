@@ -11,7 +11,7 @@ Catalog: D36
 | Direction | Who is the client | Who is the server | Where it runs |
 |---|---|---|---|
 | 1. PingFederate as server | This lab (and client.dev's public example document) | **Real PingFederate** | Local PingFederate, owner-run |
-| 2. Lab as server | A client.dev-style tester | This lab's own CIMD-capable authorization server | In process, offline |
+| 2. Lab as server | A client.dev-style tester | This lab's own CIMD-capable authorization server | In process; fetches the client_id document you give it |
 | H2 2026 tab | A simulated client | A simulated MCP gateway (a Ping release claim, **UNVERIFIED on our tenant**) | In process, offline |
 
 ## What is simulated

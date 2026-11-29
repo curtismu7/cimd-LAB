@@ -37,8 +37,8 @@ export const TABS = [
 // teaching server, the H2 2026 tab is a local simulation of a Ping release claim, so the lines say what is real, what is simulated and what is UNVERIFIED. Real (the
 // Mock | Real switch) adds a PingFederate sign-in for the person at the page; the hosted copy stays in mock. The per-tab "Mode:" line and the H2 tab's own release banner stay.
 export const MODE_LINES = {
-  mock: 'PingFederate parts use real PingFederate; the lab\'s own server is a teaching server, not a product. The H2 2026 tab is a local simulation of a Ping release claim, UNVERIFIED on our tenant. Tests with canned PingFederate replies prove nothing about PingFederate.',
-  real: 'Real adds a PingFederate sign-in (pi.flow) for you, run server-side against your PingFederate; the lab keeps no token. The lab\'s own server is still a teaching server, the H2 2026 tab is still a local simulation (UNVERIFIED on our tenant), and canned-reply tests prove nothing about PingFederate.',
+  mock: 'Direction 1 calls the real PingFederate in PF_BASE_URL (off when unset); direction 2 is the lab\'s teaching server, which fetches the client_id document you give it. The H2 2026 tab is a local simulation of a Ping release claim, UNVERIFIED on our tenant.',
+  real: 'Real adds a PingFederate sign-in (pi.flow), run server-side against the PingFederate in PF_BASE_URL; the lab keeps no token. Direction 2 is still the teaching server, and the H2 2026 tab is still a local simulation, UNVERIFIED on our tenant.',
   hosted: 'Hosted copy: direction 2 is simulated by the lab\'s teaching server; direction 1 uses real PingFederate. State here is ephemeral, lost on restart, and kept per visitor: Reset clears only yours. The H2 2026 tab is a local simulation of a Ping release claim, UNVERIFIED on our tenant.',
 };
 

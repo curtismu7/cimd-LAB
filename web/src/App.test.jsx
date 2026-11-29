@@ -184,10 +184,9 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/config', expect.anything()));
     await act(async () => {});
     expect(modal).toHaveAttribute('data-mode', 'mock');
-    expect(modal).toHaveTextContent('PingFederate parts use real PingFederate');
-    expect(modal).toHaveTextContent("the lab's own server is a teaching server, not a product");
+    expect(modal).toHaveTextContent('Direction 1 calls the real PingFederate in PF_BASE_URL (off when unset)');
+    expect(modal).toHaveTextContent("direction 2 is the lab's teaching server, which fetches the client_id document you give it");
     expect(modal).toHaveTextContent('UNVERIFIED on our tenant');
-    expect(modal).toHaveTextContent('Tests with canned PingFederate replies prove nothing about PingFederate');
     expect(modal).not.toHaveTextContent('Hosted copy');
   });
 
@@ -211,7 +210,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
     const modal = screen.getByTestId('mode-modal');
     expect(modal).toHaveTextContent('REAL');
     expect(modal).toHaveTextContent('Real adds a PingFederate sign-in (pi.flow)');
-    expect(modal).toHaveTextContent('still a teaching server');
+    expect(modal).toHaveTextContent('Direction 2 is still the teaching server');
     expect(modal).toHaveTextContent('UNVERIFIED on our tenant');
   });
 
