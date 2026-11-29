@@ -163,7 +163,7 @@ npm test    # server: node --test test/*.test.js; web: vitest run
 
 **Conformance (manual, before a repo or a PR):** `node <demo-kit-base checkout>/scripts/conformance.mjs . --new --tier=Demo` must show 0 FAIL (rule 18 only warns). CI no longer carries a conformance job: it needed a self-hosted checkout of demo-kit-base and was always skipped on GitHub-hosted runners. The hosted copy's history, rollback record and by-content verification are in `docs/hosted-history.md`.
 
-On Node 26: 266 server tests and 270 web tests run (baseline before the run observability panel: 237 and 175). The panel's files are vendored and pinned by `web/src/run-observability/run-observability.sha256`; `scripts/run-observability-checkPin.mjs` checks them and an edited copy fails the tests. The tests assert literal numbers (limits, counts, boundaries N accepted and N+1 refused). Mutation checks of the H2 2026 engine, masking and request validation were run by hand; none of their scripts is shipped.
+On Node 26: 277 server tests and 270 web tests run (baseline before the run observability panel: 237 and 175). The panel's files are vendored and pinned by `web/src/run-observability/run-observability.sha256`; `scripts/run-observability-checkPin.mjs` checks them and an edited copy fails the tests. The tests assert literal numbers (limits, counts, boundaries N accepted and N+1 refused). Mutation checks of the H2 2026 engine, masking and request validation were run by hand; none of their scripts is shipped.
 
 ## Troubleshooting
 
@@ -189,7 +189,7 @@ On Node 26: 266 server tests and 270 web tests run (baseline before the run obse
 
 ### Known limits
 
-- The SSRF guard resolves the host, then `fetch` resolves it again. A rebinding DNS answer could differ between the two. A production server pins the resolved address (not done).
+- **The SSRF guard pins the address it checked.** The host is resolved once, every address is checked, and the request (`node:https`, no new dependency) connects only to those addresses, with the client_id's host name kept for the Host header and the TLS server name and certificate check. A DNS name that answers a public address for the check and an internal one afterwards cannot redirect the request (`server/test/ssrf-pinning.test.js`). A host with several addresses keeps all of them, because all were checked (so dual-stack hosts still connect); no connection is reused between requests. Set `ALLOWED_CLIENT_HOSTS` to also limit which hosts are contacted at all: the hosted manifest leaves it unset because the lab's function is to fetch a document from any public https host.
 - The lab fetches its own fixtures over `http://127.0.0.1:<its own port>/fixtures/...` (the `allowLoopback` switch). It opens only that origin and path prefix; any other loopback port or path is refused without a request. Nothing else private is opened.
 - **Workspace state is ephemeral.** Pending requests and codes live in memory per workspace, are lost on restart, and a hosted visitor whose workspace is evicted (500-workspace cap, least recently used) or whose 24-hour cookie expires starts fresh. The workspace cookie is only as strong as this process's secret, which is regenerated at every start. (The eviction is existing behaviour and is not changed here; the H2 2026 simulation is stateless.)
 - **Rule 14 (trace propagation) is partly covered.** The tester, the PingFederate requests and every hop of the H2 2026 simulation carry a W3C `traceparent` and show it; the lab's own authorization server does not read, log or propagate an incoming one.
