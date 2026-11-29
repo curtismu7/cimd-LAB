@@ -14,6 +14,8 @@ const json = (data, status = 200) => Promise.resolve({ ok: status < 400, status,
 const SIM_INFO = { schema: 'cimd-gateway-sim/1', banner: BANNER_TEXT, slide: SLIDE, tags: TAGS, claims: CLAIMS, notStated: NOT_STATED, why: WHY, defaults: DEFAULTS, limits: LIMITS, documents: DOCUMENTS, failurePolicies: FAILURE_POLICIES, metadataTags: METADATA_TAGS };
 
 beforeEach(() => {
+  // The modal owns focus and keys while it is open; these tests are about the diagram, so they start with its "seen" flag set.
+  sessionStorage.setItem('cimd-mode-seen-mock', '1');
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (url === '/api/info') return json({ source: 'mock', mode: 'mock', realAvailable: false });
     if (url === '/api/auth/real/config') return json({ available: false });

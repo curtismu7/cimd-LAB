@@ -194,13 +194,30 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
     configAs('hosted');
     render(<App />);
     const modal = await screen.findByTestId('mode-modal');
-    await waitFor(() => expect(screen.getByTestId('mode-modal')).toHaveTextContent(/^MOCKHosted copy: direction 2 is simulated/));
+    await waitFor(() => expect(screen.getByTestId('mode-modal')).toHaveTextContent(/^MOCKHosted copy: direction 2 is the lab's teaching server, which fetches the client_id document you give it/));
     expect(modal).toHaveAttribute('data-mode', 'mock');
     expect(MODE_LINES.hosted).toContain('direction 1 uses real PingFederate');
     expect(MODE_LINES.hosted).toMatch(/per visitor/);
     expect(MODE_LINES.hosted).not.toMatch(/shared by every visitor/);
     expect(MODE_LINES.hosted).toMatch(/UNVERIFIED on our tenant/);
     expect(modal).toHaveTextContent('lost on restart');
+  });
+
+  it('no flash: the modal waits for /api/config, so a hosted copy never shows the local line first', async () => {
+    let answerConfig;
+    vi.stubGlobal('fetch', vi.fn((url) => {
+      if (url === '/api/config') return new Promise((resolve) => { answerConfig = () => resolve({ ok: true, status: 200, json: async () => ({ mode: 'hosted', publicHost: 'cimd-lab.example', pfBase: '' }) }); });
+      if (url === '/api/info') return json({ source: 'mock', realAvailable: true });
+      return json({ ok: true });
+    }));
+    render(<App />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/info', expect.anything()));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.queryByTestId('mode-modal')).toBeNull();
+    await act(async () => { answerConfig(); });
+    const modal = await screen.findByTestId('mode-modal');
+    expect(modal).toHaveTextContent('Hosted copy');
+    expect(modal).not.toHaveTextContent('Direction 1 calls the real PingFederate in PF_BASE_URL');
   });
 
   it('Real: opens on REAL and says what Real adds and what stays simulated', async () => {

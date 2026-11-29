@@ -24,7 +24,7 @@ export const HELP_SECTIONS = [
   },
   {
     heading: "Mode honesty",
-    body: "The mode line at the top of the page changes with the tab: on the PingFederate tab it reads 'Mode: real PingFederate (direction 1) and the lab's teaching server (direction 2)'; on the H2 2026 tab it reads 'Mode: local simulation of a Ping release claim (Mock or Live, chosen on this tab); not PingFederate, not the Ping gateway'. Nothing on any tab leaves your machine except direction 1's calls to the PingFederate the owner configured."
+    body: "The mode line at the top of the page changes with the tab: on the PingFederate tab it reads 'Mode: real PingFederate (direction 1) and the lab's teaching server (direction 2)'; on the H2 2026 tab it reads 'Mode: local simulation of a Ping release claim (Mock or Live, chosen on this tab); not PingFederate, not the Ping gateway'. Nothing on any tab leaves your machine except direction 1's calls to the PingFederate the owner configured and direction 2's fetch of the client_id document you give it."
   },
   {
     heading: "State, and Reset",

@@ -44,7 +44,7 @@ The "Why it matters" lines (challenge, technical, business) are quoted as printe
 
 ## Run from a clone
 
-Prerequisites: Node 26 or newer. Docker only for the Docker form. With no setup at all, the Learn, Lab as server, H2 2026 (Mock and Live), Stories and Talk track tabs work offline; only direction 1 needs a PingFederate you own.
+Prerequisites: Node 26 or newer. Docker only for the Docker form. With no setup at all, the Learn, Lab as server, H2 2026 (Mock and Live), Stories and Talk track tabs work without a network, except that direction 2 fetches the client_id document you give it; only direction 1 needs a PingFederate you own.
 
 ```
 git clone https://github.com/curtismu7/cimd-LAB.git
@@ -163,7 +163,7 @@ npm test    # server: node --test test/*.test.js; web: vitest run
 
 **Conformance (manual, before a repo or a PR):** `node <demo-kit-base checkout>/scripts/conformance.mjs . --new --tier=Demo` must show 0 FAIL (rule 18 only warns). CI no longer carries a conformance job: it needed a self-hosted checkout of demo-kit-base and was always skipped on GitHub-hosted runners. The hosted copy's history, rollback record and by-content verification are in `docs/hosted-history.md`.
 
-On Node 26: 253 server tests and 208 web tests run (baseline before the run observability panel: 237 and 175). The panel's files are vendored and pinned by `web/src/run-observability/run-observability.sha256`; `scripts/run-observability-checkPin.mjs` checks them and an edited copy fails the tests. The tests assert literal numbers (limits, counts, boundaries N accepted and N+1 refused). Mutation checks of the H2 2026 engine, masking and request validation were run by hand; none of their scripts is shipped.
+On Node 26: 266 server tests and 270 web tests run (baseline before the run observability panel: 237 and 175). The panel's files are vendored and pinned by `web/src/run-observability/run-observability.sha256`; `scripts/run-observability-checkPin.mjs` checks them and an edited copy fails the tests. The tests assert literal numbers (limits, counts, boundaries N accepted and N+1 refused). Mutation checks of the H2 2026 engine, masking and request validation were run by hand; none of their scripts is shipped.
 
 ## Troubleshooting
 
@@ -215,7 +215,7 @@ On Node 26: 253 server tests and 208 web tests run (baseline before the run obse
 - `GET /client.json` is the lab's own public CIMD document, built from `CIMD_CLIENT_ID_URL` and `CIMD_REDIRECT_URI` (404 `not_configured` if either is unset). It passes the lab's own validator.
 - In hosted mode `POST /api/pf/probe`, `POST /api/tester/run`, `GET /api/pf/status`, `POST /api/validate` and `POST /api/gateway-sim/evaluate` are limited to 10 requests a minute per client address (429), `GET /as/authorize` to 30 a minute and `POST /api/reset` to 3 a minute. Each route has its own bucket. The address is the rightmost `X-Forwarded-For` entry, used only in hosted mode.
 - One replica on purpose (in-memory state and rate-limit counters).
-- Deploy (owner-approved): `OWNER_APPROVED=1 NAMESPACE=<ns> IMAGE=<registry>/cimd-lab:<tag> SE_HOST=<host> PF_BASE_URL=<https PingFederate base> scripts/deploy-se.sh`. `DRY_RUN=1` prints every rendered manifest and applies nothing; it fails, before applying anything, if any `__TOKEN__` is left. `NAMESPACE`, `IMAGE`, `SE_HOST` and `PF_BASE_URL` have no defaults. After deploying, verify by content: `/api/health` says `demo-health/1` and the page carries the hosted text (the hosted MOCK modal line).
+- Deploy (owner-approved): `OWNER_APPROVED=1 NAMESPACE=<ns> IMAGE=<registry>/cimd-lab:<tag> SE_HOST=<host> PF_BASE_URL=<https PingFederate base> scripts/deploy-se.sh`. `DRY_RUN=1` prints every rendered manifest and applies nothing; it fails, before applying anything, if any `__TOKEN__` is left. `NAMESPACE`, `IMAGE`, `SE_HOST` and `PF_BASE_URL` have no defaults. After deploying, verify by content: `/api/health` says `demo-health/1` and `/api/config` returns `"mode":"hosted"` (the hosted modal line is client-rendered, shown once per session and hidden in Story, so curl cannot see it).
 - Known limit: in hosted mode the teaching server still calls itself over loopback, so its issuer and fixture URLs show the loopback address, not the public host.
 
 ### PingFederate setup (owner-run, direction 1)

@@ -5,8 +5,8 @@
 #   OWNER_APPROVED=1 NAMESPACE=<ns> IMAGE=... SE_HOST=... PF_BASE_URL=... scripts/deploy-se.sh
 #
 # NAMESPACE, IMAGE, SE_HOST and PF_BASE_URL have no defaults. DRY_RUN=1 prints every rendered manifest, applies nothing, needs no cluster.
-# Renders everything to a temp dir first and fails (before any apply) if any __TOKEN__ is left in any file. After a real deploy (not done here): verify by CONTENT (/api/health is demo-health/1 and the
-# page carries the hosted modal line), check the registry manifest and the pod imageID, then hand over the https:// URL.
+# Renders everything to a temp dir first and fails (before any apply) if any __TOKEN__ is left in any file. After a real deploy (not done here): verify by CONTENT (/api/health is demo-health/1 and
+# /api/config returns "mode":"hosted"; the modal line is client-rendered, so curl cannot see it), check the registry manifest and the pod imageID, then hand over the https:// URL.
 # Roll back: kubectl -n "$NAMESPACE" delete -f <rendered files> (or delete the deployment, service, ingress, certificate and configmap named cimd-lab).
 set -euo pipefail
 cd "$(dirname "$0")/../k8s"
