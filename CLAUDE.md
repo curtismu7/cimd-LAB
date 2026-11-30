@@ -1,6 +1,6 @@
 # CIMD Lab
 
-Standalone Demo (tier) that teaches CIMD both ways, plus the H2 2026 tab: a local simulation of an MCP gateway that prefers CIMD (Ping release claim, UNVERIFIED on our tenant). Read `README.md` for what is simulated. Rules: `~/Development/STANDALONE-RULES.md`.
+Standalone Demo (tier) that teaches CIMD both ways, plus the H2 2026 tab: a local simulation of client identity without secrets — CIMD on the MCP gateway (Ping release claim, UNVERIFIED on our tenant). Read `README.md` for what is simulated. Rules: `~/Development/STANDALONE-RULES.md`.
 
 - Run: `npm install && npm start` (port 5250, loopback only; `docker compose up --build -d` publishes 127.0.0.1 only). Test: `npm test` (`node --test test/*.test.js` and vitest, Node 26 only, engines >=26).
 - Story mode (the Demo | Story toggle): the shared engine is vendored byte for byte from `AI-DEMO-Standalone/shared/story` at commit `605e3b7` (pin file `web/src/story/story.sha256`, check `node scripts/story-checkPin.mjs .`; a bug in it is fixed in `shared/story/` first, then re-vendored). The lab's own glue: `story/captions.md` (the wording), `server/src/storyRoute.js` + `GET /api/story`, `web/src/storyScript.js`, `web/src/storyWiring.js`, `web/src/StoryRoot.jsx`, the toggle in `App.jsx`. Spec: `docs/specs/2026-11-24-story-mode.md`.

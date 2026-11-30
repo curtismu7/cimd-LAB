@@ -301,7 +301,7 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
     return res.json(validateCimdDocument(parsed, null));
   });
 
-  // H2 2026 tab: a local simulation of an MCP gateway that prefers CIMD client registration. No network, no PingFederate. Stateless: nothing is
+  // H2 2026 tab: a local simulation of client identity without secrets — CIMD on the MCP gateway. No network, no PingFederate. Stateless: nothing is
   // kept per workspace, so there is nothing to evict. Every answer passes through maskDeep.
   app.get('/api/gateway-sim/info', (req, res) => {
     res.set('Cache-Control', 'no-store').json({

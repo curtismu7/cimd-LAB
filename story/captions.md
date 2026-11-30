@@ -47,7 +47,7 @@ CIMD, taught both directions
 A simulation, said up front
 
 ## Lead
-The H2 2026 tab simulates a claim from Ping's deck: an MCP gateway that prefers CIMD client registration.
+The H2 2026 tab simulates a claim from Ping's deck: client identity without secrets — CIMD on the MCP gateway.
 
 ## Column A: What the tab shows
 - Every claim carries one tag
@@ -116,7 +116,7 @@ The lab counts what registration costs beside the flow: with DCR, every fresh co
 The H2 2026 tab
 
 ## Text
-A local simulation of a Ping release claim: an MCP gateway that prefers CIMD client registration over dynamic registration. Every row of the claims table carries the tag that says where it came from.
+A local simulation of a Ping release claim: client identity without secrets — CIMD on the MCP gateway, preferred over dynamic registration. Every row of the claims table carries the tag that says where it came from.
 
 ---
 
