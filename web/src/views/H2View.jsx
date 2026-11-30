@@ -82,7 +82,7 @@ function H2Body({ resetKey, presenter, source }) {
   return (
     <div className="view h2">
       <div className="banner" role="note" data-testid="h2-banner">Ping release claim, UNVERIFIED on our tenant. From slide 36 of Ping's "ID4AI Workforce - H2 2026" deck (release dated 2026-11-02). It is not on our tenant. This tab is a local simulation, not PingFederate and not the Ping MCP gateway.</div>
-      <h2>H2 2026: an MCP gateway that prefers CIMD client registration</h2>
+      <h2>H2 2026: Client identity without secrets — CIMD on the MCP gateway</h2>
       {failed ? <p role="alert" className="tone-bad">The H2 2026 data could not be loaded.</p> : null}
       {!info && !failed ? <p>Loading.</p> : null}
       {info ? (

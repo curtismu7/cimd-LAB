@@ -150,6 +150,6 @@ test('the H2 2026 beat: tagged as a Ping release claim, UNVERIFIED on our tenant
   assert.match(beat.points[4], /Ping claim, UNVERIFIED on our tenant/);
   for (const id of VERTICALS) assert.match(STORIES.packs[id].stories['gateway-prefers-cimd'], /UNVERIFIED on our tenant/, id);
   const md = fs.readFileSync(path.join(root, 'docs/talk-track.md'), 'utf8');
-  assert.match(md, /^## 9\. H2 2026: an MCP gateway that prefers CIMD/m);
+  assert.match(md, /^## 9\. H2 2026: Client identity without secrets — CIMD on the MCP gateway/m);
   assert.match(md, /^## 10\. Close/m);
 });

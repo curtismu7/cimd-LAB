@@ -1,4 +1,4 @@
-// H2 2026 local simulation: an MCP gateway that prefers CIMD client registration (Ping 2026-11-02 release claim, slide 36 of the
+// H2 2026 local simulation: client identity without secrets — CIMD on the MCP gateway (Ping 2026-11-02 release claim, slide 36 of the
 // "ID4AI Workforce - H2 2026" deck). A SIMULATION in this process: no network, no PingFederate, no Ping gateway. Pure functions: the same
 // input and trace id always give the same result, so the Mock table can be generated from it and a test can pin it.
 //
