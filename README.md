@@ -11,7 +11,7 @@ Catalog: D36
 | Direction | Who is the client | Who is the server | Where it runs |
 |---|---|---|---|
 | 1. PingFederate as server | This lab (and client.dev's public example document) | **Real PingFederate** | Local PingFederate, owner-run |
-| 2. Lab as server | A client.dev-style tester | This lab's own CIMD-capable authorization server | In process, offline |
+| 2. Lab as server | A client.dev-style tester | This lab's own CIMD-capable authorization server | In process; fetches the client_id document you give it |
 | H2 2026 tab | A simulated client | A simulated MCP gateway (a Ping release claim, **UNVERIFIED on our tenant**) | In process, offline |
 
 ## What is simulated
@@ -19,7 +19,7 @@ Catalog: D36
 - **Direction 1 uses real PingFederate only.** There is no PingFederate mock. This is an owner decision (2026-10-28) and an exception to standalone rules 1 and 18; the exception is recorded on the board. Nothing in this lab's PingFederate lane was changed by the H2 2026 work.
 - **PingFederate as a CIMD *client* is not covered.** PingFederate's CIMD documentation describes only PingFederate as the authorization server. **Measured not supported (2026-11-05, local PingFederate 13.1):** the only place PingFederate acts as an OAuth client is the OIDC IdP connection, and its Authentication Scheme offers exactly `client_secret_basic`, `client_secret_post`, `private_key_jwt` and `client_secret_jwt` — no `none` — with mandatory OIDC discovery of the partner and required Client ID / Client Secret fields. The configuration surface has no setting that makes PingFederate publish or fetch a client metadata document for its outbound client, so a remote authorization server has no way to treat PingFederate as a CIMD client. PingFederate cannot present a URL `client_id` the way CIMD defines, and this lab does not claim it.
 - **Direction 2's server is a teaching server, not a product.** Its tokens are opaque strings labelled as such.
-- **The H2 2026 tab is a local simulation** of slide 36 of Ping's "ID4AI Workforce - H2 2026" deck (release dated 2026-11-02, not on our tenant). **Every product claim in it is a Ping release claim, UNVERIFIED on our tenant**, and the banner on every tab, in presenter mode too, says so. It is not PingFederate and not the Ping MCP gateway; no request leaves the lab. Mock is a table generated from the engine, Live runs the same engine on your own inputs.
+- **The H2 2026 tab is a local simulation** of slide 36 of Ping's "ID4AI Workforce - H2 2026" deck (release dated 2026-11-02, not on our tenant). **Every product claim in it is a Ping release claim, UNVERIFIED on our tenant**, and the H2 tab's own banner (in presenter mode too) and the MOCK modal the page opens on say so. It is not PingFederate and not the Ping MCP gateway; no request leaves the lab. Mock is a table generated from the engine, Live runs the same engine on your own inputs.
 - The tests that touch PingFederate use canned replies to test this lab's parsing; they prove nothing about PingFederate itself.
 
 ### The H2 2026 tab, and what each claim is
@@ -44,7 +44,7 @@ The "Why it matters" lines (challenge, technical, business) are quoted as printe
 
 ## Run from a clone
 
-Prerequisites: Node 26 or newer. Docker only for the Docker form. With no setup at all, the Learn, Lab as server, H2 2026 (Mock and Live), Stories and Talk track tabs work offline; only direction 1 needs a PingFederate you own.
+Prerequisites: Node 26 or newer. Docker only for the Docker form. With no setup at all, the Learn, Lab as server, H2 2026 (Mock and Live), Stories and Talk track tabs work without a network, except that direction 2 fetches the client_id document you give it; only direction 1 needs a PingFederate you own.
 
 ```
 git clone https://github.com/curtismu7/cimd-LAB.git
@@ -86,7 +86,7 @@ If the port is taken:
 The PingFederate and Lab-as-server tabs are not mocked: direction 1 is real PingFederate and direction 2 is the lab's own server, both described above. The **H2 2026 tab** has a visible **Mock / Live** toggle:
 
 - **Mock** (default): ten scripted scenarios from `server/src/gateway-sim-table.json`, generated from the engine by `npm run mock-table`. A test fails if the committed table differs from what the engine gives now, and another replays every scenario through the HTTP API and compares. Nothing is contacted and nothing you type is sent.
-- **Live (local engine)**: the same engine on your own nine inputs, through `POST /api/gateway-sim/evaluate`. It is a simulation in this lab's server: no network, no PingFederate, no gateway. The mode banner under the toggle shows which mode you are in; Reset returns the tab to Mock and the form to its defaults.
+- **Live (local engine)**: the same engine on your own nine inputs, through `POST /api/gateway-sim/evaluate`. It is a simulation in this lab's server: no network, no PingFederate, no gateway. The mode line under the toggle shows which mode you are in; Reset returns the tab to Mock and the form to its defaults.
 
 Typed text (the client_id URL and the allowlist) is echoed back only after a best-effort mask for credential-shaped values, and every answer passes through a second masking pass. **Masking is a heuristic**, not a guarantee: it catches common token shapes, `password <value>`, `"password":"x"`, `user:pw@host` (with or without a scheme), percent-encoded text up to three layers deep, every kind of space (including U+2028, U+2029, U+1680 and the Unicode space separators) between a keyword and its value, a tab or line break inside a keyword (`pass<TAB>word is x`), and zero-width or control characters used to hide them. **A value that is still percent-encoded after three decoding rounds is masked whole** (`[masked:undecodable]`): nothing legitimate is encoded four times, and a short secret under four or more layers would otherwise get through. a short random value with no keyword in front of it is not found. A password word followed by any word is masked too, so "password policy" is masked (a known false positive). Do not type real credentials. The same display rule covers the lab-as-server route `GET /as/authorize`: the `client_id`, hosts and document values it echoes in `checks[].detail`, the consent block and the refusal messages are shown with their credential-shaped parts masked (specific shapes only, so a normal URL is shown as typed); the checks themselves still run on the raw value.
 
@@ -163,7 +163,7 @@ npm test    # server: node --test test/*.test.js; web: vitest run
 
 **Conformance (manual, before a repo or a PR):** `node <demo-kit-base checkout>/scripts/conformance.mjs . --new --tier=Demo` must show 0 FAIL (rule 18 only warns). CI no longer carries a conformance job: it needed a self-hosted checkout of demo-kit-base and was always skipped on GitHub-hosted runners. The hosted copy's history, rollback record and by-content verification are in `docs/hosted-history.md`.
 
-On Node 26: 253 server tests and 208 web tests run (baseline before the run observability panel: 237 and 175). The panel's files are vendored and pinned by `web/src/run-observability/run-observability.sha256`; `scripts/run-observability-checkPin.mjs` checks them and an edited copy fails the tests. The tests assert literal numbers (limits, counts, boundaries N accepted and N+1 refused). Mutation checks of the H2 2026 engine, masking and request validation were run by hand; none of their scripts is shipped.
+On Node 26: 277 server tests and 270 web tests run (baseline before the run observability panel: 237 and 175). The panel's files are vendored and pinned by `web/src/run-observability/run-observability.sha256`; `scripts/run-observability-checkPin.mjs` checks them and an edited copy fails the tests. The tests assert literal numbers (limits, counts, boundaries N accepted and N+1 refused). Mutation checks of the H2 2026 engine, masking and request validation were run by hand; none of their scripts is shipped.
 
 ## Troubleshooting
 
@@ -189,7 +189,7 @@ On Node 26: 253 server tests and 208 web tests run (baseline before the run obse
 
 ### Known limits
 
-- The SSRF guard resolves the host, then `fetch` resolves it again. A rebinding DNS answer could differ between the two. A production server pins the resolved address (not done).
+- **The SSRF guard pins the address it checked.** The host is resolved once, every address is checked, and the request (`node:https`, no new dependency) connects only to those addresses, with the client_id's host name kept for the Host header and the TLS server name and certificate check. A DNS name that answers a public address for the check and an internal one afterwards cannot redirect the request (`server/test/ssrf-pinning.test.js`). A host with several addresses keeps all of them, because all were checked (so dual-stack hosts still connect); no connection is reused between requests. Set `ALLOWED_CLIENT_HOSTS` to also limit which hosts are contacted at all: the hosted manifest leaves it unset because the lab's function is to fetch a document from any public https host.
 - The lab fetches its own fixtures over `http://127.0.0.1:<its own port>/fixtures/...` (the `allowLoopback` switch). It opens only that origin and path prefix; any other loopback port or path is refused without a request. Nothing else private is opened.
 - **Workspace state is ephemeral.** Pending requests and codes live in memory per workspace, are lost on restart, and a hosted visitor whose workspace is evicted (500-workspace cap, least recently used) or whose 24-hour cookie expires starts fresh. The workspace cookie is only as strong as this process's secret, which is regenerated at every start. (The eviction is existing behaviour and is not changed here; the H2 2026 simulation is stateless.)
 - **Rule 14 (trace propagation) is partly covered.** The tester, the PingFederate requests and every hop of the H2 2026 simulation carry a W3C `traceparent` and show it; the lab's own authorization server does not read, log or propagate an incoming one.
@@ -200,7 +200,7 @@ On Node 26: 253 server tests and 208 web tests run (baseline before the run obse
 
 ### Web UI
 
-`npm run build` builds `web/dist`, and `npm start` serves it with the API on http://127.0.0.1:5250. Six tabs: Learn, PingFederate as server, Lab as server, H2 2026: gateway and CIMD, Stories, Talk track. Presenter mode is the header button or the P key (Esc leaves it); the banner stays on every tab. Keys with Ctrl, Cmd or Alt, auto-repeat and keys typed in a field are ignored. Stories and Talk track draw from the same data in `stories/` (see below). Diagrams are `diagram-studio/1` JSON in `web/src/diagrams`, four of them; the H2 2026 tab's is `gateway-cimd-preference`. The shared stylesheet `web/src/standalone-ui.css` is vendored byte for byte from AI-DEMO-Standalone (`check-drift.sh` pins it).
+`npm run build` builds `web/dist`, and `npm start` serves it with the API on http://127.0.0.1:5250. Six tabs: Learn, PingFederate as server, Lab as server, H2 2026: gateway and CIMD, Stories, Talk track. Presenter mode is the header button or the P key (Esc leaves it). Keys with Ctrl, Cmd or Alt, auto-repeat and keys typed in a field are ignored. Stories and Talk track draw from the same data in `stories/` (see below). Diagrams are `diagram-studio/1` JSON in `web/src/diagrams`, four of them; the H2 2026 tab's is `gateway-cimd-preference`. The shared stylesheet `web/src/standalone-ui.css` is vendored byte for byte from AI-DEMO-Standalone (`check-drift.sh` pins it).
 
 ### Stories, customer config and workspaces
 
@@ -215,7 +215,7 @@ On Node 26: 253 server tests and 208 web tests run (baseline before the run obse
 - `GET /client.json` is the lab's own public CIMD document, built from `CIMD_CLIENT_ID_URL` and `CIMD_REDIRECT_URI` (404 `not_configured` if either is unset). It passes the lab's own validator.
 - In hosted mode `POST /api/pf/probe`, `POST /api/tester/run`, `GET /api/pf/status`, `POST /api/validate` and `POST /api/gateway-sim/evaluate` are limited to 10 requests a minute per client address (429), `GET /as/authorize` to 30 a minute and `POST /api/reset` to 3 a minute. Each route has its own bucket. The address is the rightmost `X-Forwarded-For` entry, used only in hosted mode.
 - One replica on purpose (in-memory state and rate-limit counters).
-- Deploy (owner-approved): `OWNER_APPROVED=1 NAMESPACE=<ns> IMAGE=<registry>/cimd-lab:<tag> SE_HOST=<host> PF_BASE_URL=<https PingFederate base> scripts/deploy-se.sh`. `DRY_RUN=1` prints every rendered manifest and applies nothing; it fails, before applying anything, if any `__TOKEN__` is left. `NAMESPACE`, `IMAGE`, `SE_HOST` and `PF_BASE_URL` have no defaults. After deploying, verify by content: `/api/health` says `demo-health/1` and the page carries the hosted banner.
+- Deploy (owner-approved): `OWNER_APPROVED=1 NAMESPACE=<ns> IMAGE=<registry>/cimd-lab:<tag> SE_HOST=<host> PF_BASE_URL=<https PingFederate base> scripts/deploy-se.sh`. `DRY_RUN=1` prints every rendered manifest and applies nothing; it fails, before applying anything, if any `__TOKEN__` is left. `NAMESPACE`, `IMAGE`, `SE_HOST` and `PF_BASE_URL` have no defaults. After deploying, verify by content: `/api/health` says `demo-health/1` and `/api/config` returns `"mode":"hosted"` (the hosted modal line is client-rendered, shown once per session and hidden in Story, so curl cannot see it).
 - Known limit: in hosted mode the teaching server still calls itself over loopback, so its issuer and fixture URLs show the loopback address, not the public host.
 
 ### PingFederate setup (owner-run, direction 1)

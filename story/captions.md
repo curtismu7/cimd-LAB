@@ -34,7 +34,7 @@ A CIMD document is a URL as the client's identity: the server fetches it and rea
 - No registration endpoint is called
 
 ## Verdict
-Direction 1 talks to real PingFederate only when it is configured; everything else runs offline in this lab.
+Direction 1 talks to real PingFederate only when it is configured; direction 2 fetches the client_id document you give it; everything else runs offline in this lab.
 
 ---
 
@@ -60,7 +60,7 @@ The H2 2026 tab simulates a claim from Ping's deck: an MCP gateway that prefers 
 - Nothing leaves this machine
 
 ## Verdict
-The banner on every tab says it: Ping release claim, UNVERIFIED on our tenant.
+The banner on this tab says it: Ping release claim, UNVERIFIED on our tenant.
 
 ---
 
