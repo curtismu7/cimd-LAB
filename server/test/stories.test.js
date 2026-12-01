@@ -20,8 +20,8 @@ function textsOf(common, pack) {
   return out;
 }
 
-test('four vertical packs exist, each with a cast and a story for every beat', () => {
-  assert.deepEqual(VERTICALS, ['travel', 'banking', 'healthcare', 'airline']);
+test('five vertical packs exist (airlines default, airline alias, travel, banking, healthcare), each with a cast and a story for every beat', () => {
+  assert.deepEqual(VERTICALS, ['airlines', 'airline', 'travel', 'banking', 'healthcare']);
   for (const id of VERTICALS) {
     const pack = STORIES.packs[id];
     assert.equal(pack.id, id);
@@ -116,26 +116,31 @@ test('API: list, render per vertical, unknown vertical is 404, customer cast is 
   } finally { await lab.close(); fs.rmSync(path.dirname(file), { recursive: true, force: true }); }
 });
 
-test('airline pack: its own fictional cast, all ten beats, no raw tokens, a different story from travel', () => {
-  const airline = renderStory('airline');
-  assert.equal(airline.label, 'Airline');
-  assert.equal(airline.cast.company, 'Aurelia Airways');
-  assert.match(airline.cast.clientUrl, /^https:\/\/[a-z0-9.-]+\.example\//);
-  assert.equal(airline.beats.length, 10);
-  for (const beat of airline.beats) {
+test('airline pack: its own fictional cast, all ten beats, no raw tokens, a different story from travel (AirGuard Airlines default)', () => {
+  const airlines = renderStory('airlines');
+  assert.equal(airlines.label, 'AirGuard Airlines');
+  assert.equal(airlines.cast.company, 'AirGuard Airlines');
+  assert.match(airlines.cast.clientUrl, /^https:\/\/boardwise\.airguard\.example\//);
+  assert.equal(airlines.beats.length, 10);
+  for (const beat of airlines.beats) {
     assert.ok(beat.story.length > 60, beat.id);
     assert.doesNotMatch(`${beat.title} ${beat.story} ${beat.points.join(' ')}`, /\{\{|\}\}/, beat.id);
   }
+  // 'airline' is kept as an alias: the same pack, so a saved config that names it keeps working (only the id differs).
+  const airline = renderStory('airline');
+  assert.equal(airline.vertical, 'airline');
+  assert.deepEqual({ ...airline, vertical: null }, { ...airlines, vertical: null });
   const travel = renderStory('travel');
-  assert.notEqual(airline.beats[0].story, travel.beats[0].story);
-  assert.notEqual(airline.cast.company, travel.cast.company);
+  assert.notEqual(airlines.beats[0].story, travel.beats[0].story);
+  assert.notEqual(airlines.cast.company, travel.cast.company);
   // The customer's own cast still overrides the pack's.
   assert.match(renderStory('airline', { ...DEFAULTS, cast: { company: 'Custom Air' } }).beats[0].story, /Custom Air/);
 });
 
-test('airline is a valid customer vertical and an unregistered pack is refused', () => {
+test('airline and airlines are valid customer verticals and an unregistered pack is refused', () => {
   assert.equal(validateConfig({ vertical: 'airline' }).config.vertical, 'airline');
-  assert.throws(() => renderStory('airlines'), StoryError);
+  assert.equal(validateConfig({ vertical: 'airlines' }).config.vertical, 'airlines');
+  assert.throws(() => renderStory('cruiseline'), StoryError);
 });
 
 test('the H2 2026 beat: tagged as a Ping release claim, UNVERIFIED on our tenant, in the common points, in every vertical and in the talk track', () => {
@@ -150,6 +155,6 @@ test('the H2 2026 beat: tagged as a Ping release claim, UNVERIFIED on our tenant
   assert.match(beat.points[4], /Ping claim, UNVERIFIED on our tenant/);
   for (const id of VERTICALS) assert.match(STORIES.packs[id].stories['gateway-prefers-cimd'], /UNVERIFIED on our tenant/, id);
   const md = fs.readFileSync(path.join(root, 'docs/talk-track.md'), 'utf8');
-  assert.match(md, /^## 9\. H2 2026: Client identity without secrets — CIMD on the MCP gateway/m);
+  assert.match(md, /^## 9\. Client identity without secrets — CIMD on the MCP gateway/m);
   assert.match(md, /^## 10\. Close/m);
 });

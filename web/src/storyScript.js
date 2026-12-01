@@ -19,7 +19,7 @@ export const STEPS = [
   { key: 'learn_intro', type: 'bubble', tab: 'learn', trigger: 'load', target: { selector: '.view h2[data-n="1"]' }, prefer: 'right' },
   { key: 'learn_math', type: 'bubble', tab: 'learn', trigger: 'load', target: '[data-testid=registration-math]', prefer: 'above' },
 
-  // ---- the H2 2026 tab: the simulation, its tags, one run
+  // ---- the CIMD-on-the-MCP-gateway tab: the simulation, its tags, one run
   { key: 'h2_intro', type: 'bubble', tab: 'h2', trigger: 'load', target: '[data-testid=h2-banner]', prefer: 'below' },
   { key: 'h2_claims', type: 'bubble', tab: 'h2', trigger: 'load', target: { selector: '#h2-claims' }, prefer: 'below' },
   { key: 'h2_prompt', type: 'bubble', tab: 'h2', trigger: 'load', target: '[data-testid=mode-banner]', prefer: 'above', before: 'liveMode', press: { selector: '.h2 .sim-form button[type=submit]' }, askLine: 'asks: press Evaluate' },

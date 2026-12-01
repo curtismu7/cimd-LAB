@@ -8,7 +8,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const DEFAULT_CONFIG_PATH = path.join(ROOT, 'customer.config.json');
 const MAX_FILE_BYTES = 8 * 1024;
 
-export const VERTICALS = ['travel', 'banking', 'healthcare', 'airline'];
+export const VERTICALS = ['airlines', 'airline', 'travel', 'banking', 'healthcare'];
 // The text colours sitting on the accent fill: white in the light theme, near-black in the dark theme.
 const LIGHT_ON_ACCENT = '#ffffff';
 const DARK_ON_ACCENT = '#1a0509';
@@ -21,7 +21,7 @@ export const DEFAULTS = Object.freeze({
   tagline: 'Client ID metadata documents, both directions',
   accent: '#b3122d',
   accentDark: '#ff6b7f',
-  vertical: 'travel',
+  vertical: 'airlines',
   vocabulary: { client: 'client', authorizationServer: 'authorization server', assistant: 'assistant' },
   cast: {},
 });

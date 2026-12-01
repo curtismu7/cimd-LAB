@@ -3,7 +3,7 @@
   "tagline": "Client ID metadata documents, both directions",
   "accent": "#b3122d",
   "accentDark": "#ff6b7f",
-  "vertical": "travel",
+  "vertical": "airlines",
   "vocabulary": {
     "client": "client",
     "authorizationServer": "authorization server",

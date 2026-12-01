@@ -346,10 +346,10 @@ describe('H2 2026 tab inside the app', () => {
     expect(MODE_LINES.real).toMatch(/UNVERIFIED on our tenant/);
     expect(MODE_LINES.hosted).toMatch(/UNVERIFIED on our tenant/);
     expect(screen.getByTestId('mode')).toHaveTextContent(MODE_PF);
-    await user.click(screen.getByRole('tab', { name: 'H2 2026: gateway and CIMD' }));
+    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
     expect(screen.getByTestId('mode')).toHaveTextContent(MODE_H2);
     expect(MODE_H2).toMatch(/not PingFederate/);
-    await user.click(screen.getByRole('tab', { name: 'H2 2026: gateway and CIMD' }));
+    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
     await screen.findByTestId('mock-table');
     await user.click(screen.getByRole('button', { name: /^Live/ }));
     expect(screen.getByRole('button', { name: /^Live/ })).toHaveAttribute('aria-pressed', 'true');
@@ -357,7 +357,7 @@ describe('H2 2026 tab inside the app', () => {
     await screen.findByTestId('mock-table');
     expect(screen.getByRole('button', { name: 'Mock' })).toHaveAttribute('aria-pressed', 'true');
     // presenter mode keeps the H2 tab's own banner and the tab
-    await user.click(screen.getByRole('button', { name: 'Presenter mode' }));
+    await user.click(screen.getByTestId('presenter'));
     expect(screen.getByTestId('h2-banner')).toHaveTextContent('Ping release claim, UNVERIFIED on our tenant');
     expect(screen.getByTestId('mode-banner')).toBeInTheDocument();
   });

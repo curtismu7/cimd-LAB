@@ -1,6 +1,6 @@
 # The Ping MCP gateway, measured (2026-11-05)
 
-The H2 2026 tab simulates slide 36 of Ping's deck because the gateway was not
+The CIMD on the MCP gateway tab simulates slide 36 of Ping's deck because the gateway was not
 available to test. This session pointed the lab's questions at the REAL Ping
 MCP gateway (the Privilege AI Gateway, `mcpgw.ai-demo.ping-devops.com`, the
 demo tenant's own instance) and measured what it actually does. Everything

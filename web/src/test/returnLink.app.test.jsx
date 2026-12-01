@@ -36,7 +36,7 @@ describe("return link", () => {
     const note = await screen.findByRole("note", NOTE);
     await screen.findByRole("heading", { name: "What CIMD is" });
     expect(note.textContent).toContain("UC43");
-    expect(document.querySelector(".page").firstElementChild).toBe(note);
+    expect(document.querySelector(".page-region").firstElementChild).toBe(note);
     expect(document.querySelector(".banner")).toBeNull();
     expect(document.querySelector(".shell-bar .shell-right button.return-link--header")).not.toBeNull();
     expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(2);

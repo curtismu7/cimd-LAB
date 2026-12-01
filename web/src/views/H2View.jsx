@@ -5,7 +5,7 @@ import Json from '../components/JsonPane.jsx';
 import { CIMD_HOT } from './Learn.jsx';
 import RunRecord from '../RunRecord.jsx';
 
-// The H2 2026 tab: an MCP gateway that prefers CIMD client registration, from slide 36 of Ping's "ID4AI Workforce - H2 2026" deck.
+// The CIMD-on-the-MCP-gateway tab: an MCP gateway that prefers CIMD client registration, from slide 36 of Ping's "ID4AI Workforce - H2 2026" deck.
 // A local simulation. Mock = the table generated from the engine; Live = the same engine on the visitor's own inputs. Neither contacts
 // PingFederate or any gateway. Every claim carries one tag; all text is rendered as React text, never as HTML.
 
@@ -82,8 +82,8 @@ function H2Body({ resetKey, presenter, source }) {
   return (
     <div className="view h2">
       <div className="banner" role="note" data-testid="h2-banner">Ping release claim, UNVERIFIED on our tenant. From slide 36 of Ping's "ID4AI Workforce - H2 2026" deck (release dated 2026-11-02). It is not on our tenant. This tab is a local simulation, not PingFederate and not the Ping MCP gateway.</div>
-      <h2>H2 2026: Client identity without secrets — CIMD on the MCP gateway</h2>
-      {failed ? <p role="alert" className="tone-bad">The H2 2026 data could not be loaded.</p> : null}
+      <h2>Client identity without secrets — CIMD on the MCP gateway</h2>
+      {failed ? <p role="alert" className="tone-bad">The CIMD-on-the-MCP-gateway data could not be loaded.</p> : null}
       {!info && !failed ? <p>Loading.</p> : null}
       {info ? (
         <>

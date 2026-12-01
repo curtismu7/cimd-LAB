@@ -73,7 +73,10 @@ th { color: var(--text); }
 .dg-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .dg-canvas { height: 460px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .dg-node { padding: 8px 12px; border-radius: 6px; color: var(--on-box); max-width: 230px; font-size: 13px; display: flex; flex-direction: column; gap: 2px; border: 2px solid var(--border); }
-.dg-node span { font-size: 12px; }
+.dg-node span { font-size: var(--fs-xs, 0.8125rem); }
+/* The lab's diagram boxes are FILLED (--box-* in both themes); the shared sheet sets span colour
+   to --text-body for surface boxes, which is unreadable on a fill. Keep the box's on-colour (T5, contrast). */
+.dg-node.dg-dark span, .dg-node.dg-blue span, .dg-node.dg-red span, .dg-node.dg-grey span { color: var(--on-box); }
 .dg-dark { background: var(--box-dark); }
 .dg-blue { background: var(--box-blue); }
 .dg-red { background: var(--box-red); }

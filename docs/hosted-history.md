@@ -4,7 +4,7 @@ A neutral record of what the lab's hosted copy was and how it was checked, kept 
 
 ## What existed
 
-- A hosted copy of the lab ran on the SE Kubernetes cluster from 2026-10-29: `MODE=hosted` with `PUBLIC_HOST` set, one replica, per-visitor state through a signed `cimd_ws` cookie (HttpOnly, Secure), rate limits per client address, and a banner saying the copy is hosted. Direction 1 contacted only the one configured `PF_BASE_URL`; direction 2 and the H2 2026 tab are self-contained.
+- A hosted copy of the lab ran on the SE Kubernetes cluster from 2026-10-29: `MODE=hosted` with `PUBLIC_HOST` set, one replica, per-visitor state through a signed `cimd_ws` cookie (HttpOnly, Secure), rate limits per client address, and a banner saying the copy is hosted. Direction 1 contacted only the one configured `PF_BASE_URL`; direction 2 and the CIMD on the MCP gateway tab are self-contained.
 - The owner deferred the SE k8s build on 2026-10-31 (Docker only for now). The manifests in `k8s/` and `scripts/deploy-se.sh` stay as the design; an agent never applies them. Whether the old deployment is still serving is the owner's to confirm; this repo does not claim it is.
 
 ## Rollback record

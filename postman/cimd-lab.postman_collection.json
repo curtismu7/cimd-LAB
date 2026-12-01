@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "CIMD LAB",
-    "description": "API collection for CIMD LAB: drive the lab's teaching authorization server (Direction 2), probe real PingFederate (Direction 1), and exercise the H2 2026 gateway simulation (mock only). Pair with <slug>.live.environment.json filled by shared/postman/fill-env.mjs.",
+    "description": "API collection for CIMD LAB: drive the lab's teaching authorization server (Direction 2), probe real PingFederate (Direction 1), and exercise the MCP gateway simulation (mock only). Pair with <slug>.live.environment.json filled by shared/postman/fill-env.mjs.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_postman_id": "postman-cimd-lab"
   },
@@ -389,8 +389,8 @@
       ]
     },
     {
-      "name": "H2 2026 gateway-sim (MOCK ONLY)",
-      "description": "Local simulation of the Ping H2 2026 claim that an MCP gateway prefers CIMD client registration. Every product claim is a Ping release claim, UNVERIFIED on our tenant; no request leaves the lab.\n\nMOCK ONLY: this lane has no live form. Requests target this lab's in-process simulation; nothing here proves anything about a customer tenant.",
+      "name": "MCP gateway-sim (MOCK ONLY)",
+      "description": "Local simulation of the Ping release claim that an MCP gateway prefers CIMD client registration. Every product claim is a Ping release claim, UNVERIFIED on our tenant; no request leaves the lab.\n\nMOCK ONLY: this lane has no live form. Requests target this lab's in-process simulation; nothing here proves anything about a customer tenant.",
       "item": [
         {
           "name": "Simulation info",

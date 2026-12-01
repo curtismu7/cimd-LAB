@@ -1,6 +1,6 @@
 # CIMD Lab talk track
 
-Ten short beats. Each is also a presenter note. Use the arrow keys in presenter mode to step the diagram on screen. The story under each beat is told about Meridian Journeys and its assistant, Wanderly; pick another vertical on the Stories tab to retell it.
+Ten short beats. Each is also a presenter note. Use the arrow keys in presenter mode to step the diagram on screen. The story under each beat is told about AirGuard Airlines and its assistant, Boardwise; pick another vertical on the Stories tab to retell it.
 
 On the hosted copy (the MOCK modal says so), say it plainly: direction 2 is simulated by the lab's teaching server, direction 1 uses real PingFederate, and state is ephemeral, lost on restart, and kept per visitor, so Reset clears only your own workspace.
 
@@ -40,8 +40,8 @@ On the hosted copy (the MOCK modal says so), say it plainly: direction 2 is simu
 - Mismatched id, a published secret, an oversize document, a redirect, a private address: each is refused at a named check.
 - Show the summary line, then the full flow where a second use of the code fails.
 
-## 9. H2 2026: Client identity without secrets — CIMD on the MCP gateway (Ping release claim, UNVERIFIED on our tenant)
-- Open the H2 2026 tab and say this first: Ping release claim, UNVERIFIED on our tenant. The tab is a local simulation, not PingFederate and not the Ping gateway. The two PingFederate tabs are unchanged.
+## 9. Client identity without secrets — CIMD on the MCP gateway (Ping release claim, UNVERIFIED on our tenant)
+- Open the CIMD on the MCP gateway tab and say this first: Ping release claim, UNVERIFIED on our tenant. The tab is a local simulation, not PingFederate and not the Ping gateway. The two PingFederate tabs are unchanged.
 - Deck claim (slide 36): the MCP specification now prefers CIMD over dynamic registration; a client identifies itself by a document URL the tenant has allowlisted; the gateway fetches, validates and caches it and advertises support in its discovery metadata; the gateway's authorization server also offers dynamic client registration.
 - Lab reading: with both available the CIMD path is taken, otherwise the client registers dynamically. Lab-invented: the order of the checks, the failure policy (refuse, or fall back to dynamic registration) and the validation rules. The deck states none of these.
 - Mock is a table generated from the engine. Live runs the same engine on the visitor's own inputs. Neither contacts PingFederate or any gateway; every row and step carries a tag.

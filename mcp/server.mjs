@@ -32,7 +32,7 @@ const server = new McpServer({
   name: 'cimd-lab',
   version: '0.1.0',
   title: 'CIMD LAB tools',
-  description: 'Drive CIMD LAB: fetch/validate Client ID Metadata Documents, probe real PingFederate (Direction 1), and run the H2 2026 gateway simulation (mock only).',
+  description: 'Drive CIMD LAB: fetch/validate Client ID Metadata Documents, probe real PingFederate (Direction 1), and run the MCP gateway simulation (mock only).',
 });
 
 server.registerTool('cimd_health', {
@@ -84,8 +84,8 @@ server.registerTool('cimd_pf_probe', {
 });
 
 server.registerTool('cimd_gateway_sim_evaluate', {
-  title: 'H2 2026 gateway simulation (MOCK ONLY)',
-  description: 'Evaluate a client registration against the lab\'s local simulation of the Ping H2 2026 claim that an MCP gateway prefers CIMD. MOCK ONLY: no live form exists; nothing proves anything about a customer tenant.',
+  title: 'MCP gateway simulation (MOCK ONLY)',
+  description: 'Evaluate a client registration against the lab\'s local simulation of the Ping release claim that an MCP gateway prefers CIMD. MOCK ONLY: no live form exists; nothing proves anything about a customer tenant.',
   inputSchema: {
     gatewayAdvertisesCimd: z.boolean(),
     gatewayOffersDcr: z.boolean(),
