@@ -44,12 +44,12 @@ else {
   line(ours, ours ? `Port ${PORT} is serving CIMD Lab` : `Port ${PORT} is in use by something else`);
 }
 
-// H2 2026 tab: the local simulation runs in this process (no network), and the committed Mock table is what the engine gives now.
+// CIMD-on-the-MCP-gateway tab: the local simulation runs in this process (no network), and the committed Mock table is what the engine gives now.
 {
   const run = evaluate(DEFAULTS, { traceId: '4bf92f3577b34da6a3ce929d0e0e4736' });
   const s = run.summary;
-  line(s.outcome === 'registered' && s.via === 'cimd' && s.fetches === 1 && s.cacheHits === DEFAULTS.attempts - 1 && s.dcrRecords === 0, 'H2 2026 simulation: the default scenario registers through CIMD with one fetch and the rest from the cache');
-  line(JSON.stringify(MOCK_TABLE) === JSON.stringify(buildMockTable()), 'H2 2026 Mock table matches the engine (npm run mock-table rewrites it)');
+  line(s.outcome === 'registered' && s.via === 'cimd' && s.fetches === 1 && s.cacheHits === DEFAULTS.attempts - 1 && s.dcrRecords === 0, 'CIMD-on-the-MCP-gateway simulation: the default scenario registers through CIMD with one fetch and the rest from the cache');
+  line(JSON.stringify(MOCK_TABLE) === JSON.stringify(buildMockTable()), 'CIMD-on-the-MCP-gateway Mock table matches the engine (npm run mock-table rewrites it)');
 }
 
 line(fs.existsSync(path.join(root, 'web/dist/index.html')), 'Web UI built (npm run build); without it only the API is served');

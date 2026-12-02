@@ -42,20 +42,20 @@ describe('app shell', () => {
     expect(bar.querySelector('h1')).toHaveTextContent('CIMD Lab');
     expect(bar.querySelector('[role="tablist"]')).not.toBeNull();
     expect(bar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset' }));
-    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Presenter mode' }));
-    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('theme-select'));
+    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('presenter'));
+    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('view-menu'));
     const page = container.querySelector('.page');
     expect(page.querySelector('.banner')).toBeNull();
-    expect(page.firstElementChild).toHaveAttribute('data-testid', 'mode');
+    expect(page.querySelector('.page-region').firstElementChild).toHaveAttribute('data-testid', 'mode');
     expect(page.querySelector('main')).not.toBeNull();
   });
 
   it('the Mock / Real toggle sits in the shell bar once the server has answered', async () => {
     info = { source: 'mock', mode: 'mock', realAvailable: true };
     const { container } = render(<App />);
-    const modeSelect = await screen.findByTestId('mode-select');
-    expect(container.querySelector('.shell-right')).toContainElement(modeSelect);
-    expect(modeSelect).toHaveValue('mock');
+    const modeSeg = await screen.findByTestId('mode-seg');
+    expect(container.querySelector('.shell-right')).toContainElement(modeSeg);
+    expect(screen.getByTestId('mode-mock')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('the real pi.flow sign-in is part of the shell bar (shell content, not a page action), so its button is plain', async () => {
@@ -96,10 +96,10 @@ describe('exactly one primary button per view state', () => {
     expect(screen.getByRole('button', { name: 'Simulate' })).not.toHaveClass('primary');
   });
 
-  it('H2 2026: Simulate in Mock, Evaluate in Live, and the diagram stays mounted across the switch', async () => {
+  it('CIMD on the MCP gateway: Simulate in Mock, Evaluate in Live, and the diagram stays mounted across the switch', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await open(user, 'H2 2026: gateway and CIMD');
+    await open(user, 'CIMD on the MCP gateway');
     await screen.findByTestId('mock-table');
     expect(primaries().map((b) => b.textContent)).toEqual(['Simulate']);
     const canvas = screen.getByTestId('diagram-canvas');

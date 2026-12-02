@@ -49,13 +49,13 @@
     },
     {
       "id": "gateway-cimd-preference",
-      "term": "MCP gateway preferring CIMD (H2 2026)",
-      "definition": "Ping release claim, UNVERIFIED on our tenant (slide 36 of Ping's H2 2026 deck): the MCP specification now prefers CIMD over dynamic registration, a client identifies itself by a document URL the tenant has allowlisted, and the gateway fetches, validates and caches it and advertises support in its discovery metadata; its authorization server also offers dynamic client registration. The lab's tab is a local simulation, not PingFederate and not the gateway."
+      "term": "MCP gateway preferring CIMD",
+      "definition": "Ping release claim, UNVERIFIED on our tenant (slide 36 of Ping's ID4AI Workforce deck, release dated 2026-11-02): the MCP specification now prefers CIMD over dynamic registration, a client identifies itself by a document URL the tenant has allowlisted, and the gateway fetches, validates and caches it and advertises support in its discovery metadata; its authorization server also offers dynamic client registration. The lab's tab is a local simulation, not PingFederate and not the gateway."
     },
     {
       "id": "claim-tags",
       "term": "Claim tags",
-      "definition": "Every row of the H2 2026 tab carries one tag: deck claim, console swagger name (schema only), lab reading, lab-invented, or measured (our note). A swagger name proves a field exists, not how it behaves; a lab reading or lab-invented rule is not something the deck says."
+      "definition": "Every row of the CIMD-on-the-MCP-gateway tab carries one tag: deck claim, console swagger name (schema only), lab reading, lab-invented, or measured (our note). A swagger name proves a field exists, not how it behaves; a lab reading or lab-invented rule is not something the deck says."
     }
   ],
   "sources": [

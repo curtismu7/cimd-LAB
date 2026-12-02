@@ -28,18 +28,18 @@ export const TABS = [
   { id: 'learn', label: 'Learn', View: Learn },
   { id: 'pf', label: 'PingFederate as server', View: PfView },
   { id: 'lab', label: 'Lab as server', View: LabView },
-  { id: 'h2', label: 'H2 2026: gateway and CIMD', View: H2View },
+  { id: 'h2', label: 'CIMD on the MCP gateway', View: H2View },
   { id: 'stories', label: 'Stories', View: Stories },
   { id: 'talk', label: 'Talk track', View: TalkTrack },
 ];
 
 // The Real-or-mock modal (shared mode-modal) replaces the old banner paragraph. This lab is mixed on purpose: direction 1 is always real PingFederate, direction 2 is the
-// teaching server, the H2 2026 tab is a local simulation of a Ping release claim, so the lines say what is real, what is simulated and what is UNVERIFIED. Real (the
+// teaching server, the CIMD-on-the-MCP-gateway tab is a local simulation of a Ping release claim, so the lines say what is real, what is simulated and what is UNVERIFIED. Real (the
 // Mock | Real switch) adds a PingFederate sign-in for the person at the page; the hosted copy stays in mock. The per-tab "Mode:" line and the H2 tab's own release banner stay.
 export const MODE_LINES = {
-  mock: 'Direction 1 calls the real PingFederate in PF_BASE_URL (off when unset); direction 2 is the lab\'s teaching server, which fetches the client_id document you give it. The H2 2026 tab is a local simulation of a Ping release claim, UNVERIFIED on our tenant.',
-  real: 'Real adds a PingFederate sign-in (pi.flow), run server-side against the PingFederate in PF_BASE_URL; the lab keeps no token. Direction 2 is still the teaching server, and the H2 2026 tab is still a local simulation, UNVERIFIED on our tenant.',
-  hosted: 'Hosted copy: direction 2 is the lab\'s teaching server, which fetches the client_id document you give it; direction 1 uses real PingFederate. State here is ephemeral, lost on restart, and kept per visitor: Reset clears only yours. The H2 2026 tab is a local simulation of a Ping release claim, UNVERIFIED on our tenant.',
+  mock: 'Direction 1 calls the real PingFederate in PF_BASE_URL (off when unset); direction 2 is the lab\'s teaching server, which fetches the client_id document you give it. The CIMD on the MCP gateway tab is a local simulation of a Ping release claim, UNVERIFIED on our tenant.',
+  real: 'Real adds a PingFederate sign-in (pi.flow), run server-side against the PingFederate in PF_BASE_URL; the lab keeps no token. Direction 2 is still the teaching server, and the CIMD on the MCP gateway tab is still a local simulation, UNVERIFIED on our tenant.',
+  hosted: 'Hosted copy: direction 2 is the lab\'s teaching server, which fetches the client_id document you give it; direction 1 uses real PingFederate. State here is ephemeral, lost on restart, and kept per visitor: Reset clears only yours. The CIMD on the MCP gateway tab is a local simulation of a Ping release claim, UNVERIFIED on our tenant.',
 };
 
 export const MODE_PF = 'Mode: real PingFederate (direction 1) and the lab\'s teaching server (direction 2)';
@@ -200,7 +200,7 @@ export default function App() {
             mode={info && configDone && !hosted && tab !== 'h2' ? { value: info.source === 'real' ? 'real' : 'mock', onChange: changeMode, realAvailable: info.realAvailable !== false } : undefined}
             theme={{ value: theme, onChange: setTheme }}
             fontSize={{ value: fontStep, onChange: setFontStep }}
-            present={{ active: presenter, onToggle: () => setPresenter((p) => !p), label: 'Presenter mode' }}
+            present={{ active: presenter, onToggle: () => setPresenter((p) => !p), label: 'Presenter mode (P)' }}
             talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
             help={{ onClick: () => setHelpOpen(true), title: 'What this lab is, and what is simulated' }}
             version={config?.version || null}
@@ -226,15 +226,21 @@ export default function App() {
           </section>
         )}
       </header>
+      {/* aria-label turns the page div into a landmark for the mode line and tagline (axe "region");
+          the <main> inside stays top-level, so use a generic region, not a second main. */}
       <div className="page">
-        <ReturnLink app="cimd" />
-        <p className="mode" data-testid="mode">{tab === 'h2' ? MODE_H2 : MODE_PF}</p>
-        {customer.tagline ? <p className="tagline">{customer.tagline}</p> : null}
+        <div role="region" aria-label="CIMD Lab content" className="page-region">
+          <ReturnLink app="cimd" />
+          <p className="mode" data-testid="mode">{tab === 'h2' ? MODE_H2 : MODE_PF}</p>
+          {customer.tagline ? <p className="tagline">{customer.tagline}</p> : null}
+        </div>
         {!presenter && info && info.source === 'real' && realAuth.subject && (
           <p className="banner" role="status">Signed in as <strong>{realAuth.subject}</strong> through real PingFederate pi.flow.</p>
         )}
         <p className="sr-only" role="status">{resetNote}</p>
-        <main id="tabpanel" {...(presenter ? {} : { role: 'tabpanel', 'aria-labelledby': `tab-${tab}` })}>
+        {/* No ARIA tabpanel role on <main>: axe flags role=tabpanel as not allowed for main (aria-allowed-role);
+            the tablist's aria-controls still points here by id. */}
+        <main id="tabpanel" {...(presenter ? {} : { 'aria-labelledby': `tab-${tab}` })}>
           <Active resetKey={resetKey} presenter={presenter} vertical={vertical} setVertical={setVertical} source={info?.source} />
         </main>
       </div>

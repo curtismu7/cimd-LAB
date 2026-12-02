@@ -40,6 +40,16 @@ test('Dockerfile: Node 26 alpine, npm ci, non-root, no secrets baked in', () => 
   assert.match(read('.dockerignore'), /^\.env$/m);
 });
 
+test('Postman keeps the exact CIMD-on-the-MCP-gateway labels, source and generated', () => {
+  const spec = JSON.parse(read('postman/spec.json'));
+  const folder = spec.folders.find((f) => f.name === 'MCP gateway simulation');
+  assert.ok(folder, 'source folder uses the full product vocabulary');
+  assert.equal(folder.mockOnly, true);
+  const collection = JSON.parse(read('postman/cimd-lab.postman_collection.json'));
+  assert.ok(collection.item.some((f) => f.name === 'MCP gateway simulation (MOCK ONLY)'));
+  assert.ok(!collection.item.some((f) => f.name.includes('gateway-sim')), 'old abbreviated label is absent');
+});
+
 test('deploy dry run renders every manifest with no leftover token', () => {
   const { code, out, err } = deploy(VALUES);
   assert.equal(code, 0, err);

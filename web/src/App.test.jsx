@@ -114,12 +114,14 @@ describe('tabs and cross-cutting chrome', () => {
 describe('tablist follows the ARIA tab pattern', () => {
   // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
-  const names = ['Learn', 'PingFederate as server', 'Lab as server', 'H2 2026: gateway and CIMD', 'Stories', 'Talk track'];
+  const names = ['Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
   const tab = (name) => screen.getByRole('tab', { name });
 
   it('only the selected tab is in the tab order, and the panel is labelled by it', async () => {
     render(<App />);
-    expect(await screen.findByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-learn');
+    expect(await screen.findByText('What CIMD is')); // the panel is in
+    expect(document.getElementById('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-learn');
+    expect(document.querySelector('#tabpanel').tagName).toBe('MAIN'); // no tabpanel role: axe aria-allowed-role refuses it on <main>
     for (const name of names) expect(tab(name)).toHaveAttribute('tabindex', name === 'Learn' ? '0' : '-1');
     expect(tab('Learn')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Talk track')).toHaveAttribute('aria-selected', 'false');

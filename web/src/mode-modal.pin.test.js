@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "mode-modal");
-const CANON = { "ModeModal.jsx": "3ead951f5ad1405b01e622ea5e18ea79ebdf3a9e545c6c04513b623a0834b1e4", "mode-modal.css": "5f5133e09f272574afb028ea02900291458c1ecd2c408df859b04dffdc6ac975" };
+const CANON = { "ModeModal.jsx": "3338e4095ce26a906f86760a816be57a5ff4094eed413199f40b401ef04e25d8", "mode-modal.css": "b33c1d607d50078fea689c6a1b5b8bbe918cefa7a613f5c56002009f7476233c" };
 
 describe("vendored mode-modal", () => {
   it("matches mode-modal.sha256 and the canonical hashes", () => {

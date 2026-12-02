@@ -1,7 +1,7 @@
 {
   "name": "CIMD LAB",
   "slug": "cimd-lab",
-  "description": "API collection for CIMD LAB: drive the lab's teaching authorization server (Direction 2), probe real PingFederate (Direction 1), and exercise the H2 2026 gateway simulation (mock only). Pair with <slug>.live.environment.json filled by shared/postman/fill-env.mjs.",
+  "description": "API collection for CIMD LAB: drive the lab's teaching authorization server (Direction 2), probe real PingFederate (Direction 1), and exercise the MCP gateway simulation (mock only). Pair with <slug>.live.environment.json filled by shared/postman/fill-env.mjs.",
   "baseUrl": "http://localhost:5250",
   "env": {
     "PF_BASE_URL": "PingFederate base URL (Direction 1 only; the shared env calls it PF_URL \u2014 map it here)",
@@ -141,9 +141,9 @@
       ]
     },
     {
-      "name": "H2 2026 gateway-sim",
+      "name": "MCP gateway simulation",
       "mockOnly": true,
-      "description": "Local simulation of the Ping H2 2026 claim that an MCP gateway prefers CIMD client registration. Every product claim is a Ping release claim, UNVERIFIED on our tenant; no request leaves the lab.",
+      "description": "Local simulation of the Ping release claim that an MCP gateway prefers CIMD client registration. Every product claim is a Ping release claim, UNVERIFIED on our tenant; no request leaves the lab.",
       "requests": [
         {
           "name": "Simulation info",

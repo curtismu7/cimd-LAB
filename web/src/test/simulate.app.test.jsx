@@ -50,7 +50,7 @@ describe('Simulate really starts the diagram, primary or plain', () => {
   it('H2 Mock: the primary Simulate (children function) starts the diagram', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'H2 2026: gateway and CIMD' }));
+    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
     await screen.findByTestId('mock-table');
     expect(screen.getByRole('button', { name: 'Simulate' })).toHaveClass('primary');
     await expectSimulateStartsTheDiagram(user, 'gateway-cimd-preference');
@@ -59,7 +59,7 @@ describe('Simulate really starts the diagram, primary or plain', () => {
   it('H2 Live: Evaluate is the one primary, Simulate is plain and still starts the diagram', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'H2 2026: gateway and CIMD' }));
+    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
     await screen.findByTestId('mock-table');
     await user.click(screen.getByRole('button', { name: /^Live/ }));
     expect(primaries().map((b) => b.textContent)).toEqual(['Evaluate']);
