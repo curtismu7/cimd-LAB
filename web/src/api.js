@@ -11,7 +11,7 @@ async function call(method, path, body) {
     // X-Run-Id: the run this call began (tester, probe, Live evaluate); absent when the call began none.
     return { ok: response.ok, status: response.status, data, runId: response.headers?.get?.('x-run-id') ?? null };
   } catch {
-    return { ok: false, status: 0, data: { error: 'network_error' } };
+    return { ok: false, status: 0, data: { error: 'network_error', message: 'The lab server did not answer. Check that it is running, then try again.' } };
   }
 }
 export const api = {

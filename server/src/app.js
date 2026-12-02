@@ -111,7 +111,7 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
   // PingFederate sign-in for the person at the page). Real needs the PF sign-in client configured.
   const pfConfig = () => {
     const pf = pfSettings(env);
-    return { pfBase: pf.base, pfAuthClientId: (env.PF_AUTH_CLIENT_ID || '').trim(), pfAuthClientSecret: (env.PF_AUTH_CLIENT_SECRET || '').trim(), pfAuthRedirectUri: (env.PF_AUTH_REDIRECT_URI || '').trim(), pfAuthScope: (env.PF_AUTH_SCOPE || '').trim() };
+    return { pfBase: pf.base, pfAuthClientId: (env.PF_AUTH_CLIENT_ID || '').trim(), pfAuthClientSecret: (env.PF_AUTH_CLIENT_SECRET || '').trim(), pfAuthRedirectUri: (env.PF_AUTH_REDIRECT_URI || '').trim(), pfAuthScope: env.PF_AUTH_SCOPE === undefined ? undefined : env.PF_AUTH_SCOPE.trim() };
   };
   let source = 'mock';
   const realAvailable = () => { const c = pfConfig(); return loginProblems(c).length === 0; };
@@ -240,7 +240,7 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
     try {
       const run = await pfLogin.start();
       loginRuns.set(req.workspaceId, run);
-      res.set('Cache-Control', 'no-store').json({ ok: true, status: run.status, ...flowView({ status: run.status, _links: {} }) });
+      res.set('Cache-Control', 'no-store').json({ ok: true, ...flowView(run.flow) });
     } catch (error) {
       return res.status(error.status || 502).json({ error: error.code || 'signin_failed', message: error.message, ...(error.detail ? { detail: error.detail } : {}) });
     }
@@ -255,8 +255,9 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
       res.set('Cache-Control', 'no-store').json({ ok: true, subject: summary?.preferredUsername || summary?.sub || null, sub: summary?.sub ?? null, aud: summary?.aud ?? null });
     } catch (error) {
       const status = error.status || 502;
-      if (status >= 401) loginRuns.delete(req.workspaceId);
-      return res.status(status).json({ error: error.code || 'signin_failed', message: error.message, ...(error.detail ? { detail: error.detail } : {}) });
+      const discard = status >= 401 && !(status === 401 && error.retryable) && status !== 409 && status !== 502;
+      if (discard) loginRuns.delete(req.workspaceId);
+      return res.status(status).json({ error: error.code || 'signin_failed', message: error.message, ...((discard || error.restartFlow) ? { restartFlow: true } : {}), ...(error.detail ? { detail: error.detail } : {}) });
     }
   });
 

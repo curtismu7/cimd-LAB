@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App.jsx';
 import { MOCK_TABLE } from '../../../server/src/gateway-sim-table.js';
@@ -14,6 +14,9 @@ let info;
 let realConfig;
 let calls;
 beforeEach(() => {
+  // The independent shared mode-modal tests cover it; this suite is for the sign-in dialog.
+  sessionStorage.setItem('cimd-mode-seen-real', '1');
+  sessionStorage.setItem('cimd-mode-seen-mock', '1');
   calls = [];
   info = { source: 'mock', mode: 'mock', realAvailable: false };
   realConfig = { available: false };
@@ -58,16 +61,170 @@ describe('app shell', () => {
     expect(screen.getByTestId('mode-mock')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('the real pi.flow sign-in is part of the shell bar (shell content, not a page action), so its button is plain', async () => {
+  it('Real uses the PF-standard dialog from the header, with cancel/reopen, cleared password and named retry errors', async () => {
+    const user = userEvent.setup();
     info = { source: 'real', mode: 'real', realAvailable: true };
     realConfig = { available: true };
     const { container } = render(<App />);
-    const form = await screen.findByRole('form', { name: 'Real sign-in' });
-    expect(container.querySelector('header.shell-bar')).toContainElement(form);
-    expect(screen.getByRole('button', { name: 'Sign in' })).not.toHaveClass('primary');
-    expect(primaries()).toHaveLength(1);
-    expect(screen.getByLabelText('Username')).toHaveAttribute('autocomplete', 'username');
-    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password');
+    const headerSignIn = await screen.findByTestId('sign-in');
+    expect(container.querySelector('header.shell-bar')).toContainElement(headerSignIn);
+    expect(container.querySelector('.shell-signin')).toBeNull();
+    await user.click(headerSignIn);
+    const form = await screen.findByRole('form', { name: 'Sign-in form' });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Welcome back');
+    expect(dialog).toHaveTextContent('PingFederate pi.flow');
+    expect(form).toHaveTextContent('Authentication API');
+    const password = screen.getByLabelText('Password');
+    await waitFor(() => expect(screen.getByLabelText('Username')).toHaveFocus());
+    expect(within(dialog).getByRole('button', { name: 'Sign in' })).toHaveClass('primary');
+    await user.type(screen.getByLabelText('Username'), 'person@example.invalid');
+    await user.type(password, 'not-echoed');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+    await screen.findByTestId('who');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.filter((c) => c.url === '/api/auth/real/start')).toHaveLength(1);
+    expect(calls.find((c) => c.url === '/api/auth/real/credentials')).toMatchObject({ method: 'POST' });
+  });
+
+  it('a credential refusal retains the dialog, clears the password, and does not open a second flow on retry', async () => {
+    const user = userEvent.setup();
+    info = { source: 'real', mode: 'real', realAvailable: true };
+    realConfig = { available: true };
+    let failed = false;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      calls.push({ url, method: init?.method });
+      if (url === '/api/info') return json(info);
+      if (url === '/api/config') return json({ customer: { name: 'CIMD Lab' } });
+      if (url === '/api/auth/real/config') return json(realConfig);
+      if (url === '/api/auth/real/start') return json({ ok: true, status: 'USERNAME_PASSWORD_REQUIRED', actions: ['checkUsernamePassword'] });
+      if (url === '/api/auth/real/credentials') {
+        if (!failed) { failed = true; return json({ error: 'credentials_refused' }, 401); }
+        return json({ ok: true, subject: 'tester@example.invalid' });
+      }
+      return json({ ok: true });
+    }));
+    render(<App />);
+    await user.click(await screen.findByTestId('sign-in'));
+    await user.type(await screen.findByLabelText('Username'), 'tester');
+    await user.type(screen.getByLabelText('Password'), 'wrong');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('PingFederate refused the username or password. Try again.');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    await user.type(screen.getByLabelText('Password'), 'correct');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+    await screen.findByTestId('who');
+    expect(calls.filter((c) => c.url === '/api/auth/real/credentials')).toHaveLength(2);
+    expect(calls.filter((c) => c.url === '/api/auth/real/start')).toHaveLength(1);
+  });
+
+  it('a transient credential-check failure retains the same flow and password focus for retry', async () => {
+    const user = userEvent.setup();
+    info = { source: 'real', mode: 'real', realAvailable: true };
+    realConfig = { available: true };
+    let failed = false;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      calls.push({ url, method: init?.method });
+      if (url === '/api/info') return json(info);
+      if (url === '/api/config') return json({ customer: { name: 'CIMD Lab' } });
+      if (url === '/api/auth/real/config') return json(realConfig);
+      if (url === '/api/auth/real/start') return json({ ok: true, status: 'USERNAME_PASSWORD_REQUIRED' });
+      if (url === '/api/auth/real/credentials') {
+        if (!failed) { failed = true; return json({ error: 'pf_credential_check_failed', message: 'PingFederate credential check: the connection did not complete; check PF_BASE_URL, the network and TLS' }, 502); }
+        return json({ ok: true, subject: 'tester@example.invalid' });
+      }
+      return json({ ok: true });
+    }));
+    render(<App />);
+    await user.click(await screen.findByTestId('sign-in'));
+    await user.type(await screen.findByLabelText('Username'), 'tester');
+    await user.type(screen.getByLabelText('Password'), 'first');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('credential check');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    await user.type(screen.getByLabelText('Password'), 'second');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+    await screen.findByTestId('who');
+    expect(calls.filter((c) => c.url === '/api/auth/real/start')).toHaveLength(1);
+    expect(calls.filter((c) => c.url === '/api/auth/real/credentials')).toHaveLength(2);
+  });
+
+  it('a second click during sign-in cannot issue another credential check', async () => {
+    const user = userEvent.setup();
+    info = { source: 'real', mode: 'real', realAvailable: true };
+    realConfig = { available: true };
+    let finish;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      calls.push({ url, method: init?.method });
+      if (url === '/api/info') return json(info);
+      if (url === '/api/config') return json({ customer: { name: 'CIMD Lab' } });
+      if (url === '/api/auth/real/config') return json(realConfig);
+      if (url === '/api/auth/real/start') return json({ ok: true, status: 'USERNAME_PASSWORD_REQUIRED' });
+      if (url === '/api/auth/real/credentials') return new Promise((resolve) => { finish = () => resolve(json({ ok: true, subject: 'tester@example.invalid' })); });
+      return json({ ok: true });
+    }));
+    render(<App />);
+    await user.click(await screen.findByTestId('sign-in'));
+    await user.type(await screen.findByLabelText('Username'), 'tester');
+    await user.type(screen.getByLabelText('Password'), 'not-echoed');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+    const pending = await screen.findByRole('button', { name: 'Signing in' });
+    expect(pending).toBeDisabled();
+    await user.click(pending);
+    expect(calls.filter((c) => c.url === '/api/auth/real/credentials')).toHaveLength(1);
+    finish();
+    await screen.findByTestId('who');
+  });
+
+  it.each([
+    { code: 'flow_gone', status: 409, message: 'PingFederate no longer knows this flow' },
+    { code: 'no_run', status: 409, message: 'start the sign-in first' },
+    { code: 'signing_refused', status: 401, message: 'PingFederate refused the sign-in' },
+  ])('a server-named $code starts a new flow before the next credentials are posted', async ({ code, status, message }) => {
+    const user = userEvent.setup();
+    info = { source: 'real', mode: 'real', realAvailable: true };
+    realConfig = { available: true };
+    let expired = false;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      calls.push({ url, method: init?.method });
+      if (url === '/api/info') return json(info);
+      if (url === '/api/config') return json({ customer: { name: 'CIMD Lab' } });
+      if (url === '/api/auth/real/config') return json(realConfig);
+      if (url === '/api/auth/real/start') return json({ ok: true, status: 'USERNAME_PASSWORD_REQUIRED' });
+      if (url === '/api/auth/real/credentials') {
+        if (!expired) { expired = true; return json({ error: code, message, restartFlow: true }, status); }
+        return json({ ok: true, subject: 'tester@example.invalid' });
+      }
+      return json({ ok: true });
+    }));
+    render(<App />);
+    await user.click(await screen.findByTestId('sign-in'));
+    await user.type(await screen.findByLabelText('Username'), 'tester');
+    await user.type(screen.getByLabelText('Password'), 'first');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByLabelText('Username')).toHaveValue('tester');
+    await user.type(screen.getByLabelText('Password'), 'corrected');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+    await screen.findByTestId('who');
+    expect(calls.filter((c) => c.url === '/api/auth/real/start')).toHaveLength(2);
+    expect(calls.filter((c) => c.url === '/api/auth/real/credentials')).toHaveLength(2);
+  });
+
+  it('Cancel closes without starting a flow; reopening restores the PF dialog', async () => {
+    const user = userEvent.setup();
+    info = { source: 'real', mode: 'real', realAvailable: true };
+    realConfig = { available: true };
+    render(<App />);
+    await user.click(await screen.findByTestId('sign-in'));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.filter((c) => c.url === '/api/auth/real/start')).toHaveLength(0);
+    await user.click(screen.getByTestId('sign-in'));
+    await screen.findByRole('form', { name: 'Sign-in form' });
   });
 });
 

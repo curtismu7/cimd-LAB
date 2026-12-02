@@ -55,28 +55,56 @@ export function claimSubject(token) {
 }
 
 export function createPiFlowLogin({ cfg, fetchImpl, now = Date.now }) {
-  const call = async (url, { method = 'GET', headers = {}, body } = {}) => {
-    const res = await fetchImpl(url, { method, headers, ...(body !== undefined ? { body } : {}), signal: AbortSignal.timeout(8000), redirect: 'manual' });
+  // Never expose an exception string: undici causes can contain socket paths, hosts and TLS details.
+  const transport = (step, error) => {
+    const code = String(error?.cause?.code || error?.code || '');
+    const reason = /CERT|TLS|SSL/i.test(code) ? 'its certificate could not be verified; configure the local-PF trust override'
+      : /ENOTFOUND|EAI_AGAIN/i.test(code) ? 'the host did not resolve; check PF_BASE_URL and DNS'
+        : /TIMEDOUT|TIMEOUT|ABORT/i.test(code) ? 'the request timed out; check PF_BASE_URL and the network'
+          : 'the connection did not complete; check PF_BASE_URL, the network and TLS';
+    return Object.assign(new Error(`PingFederate ${step === 'token' ? 'token redemption' : step}: ${reason}`), { code: step === 'discovery' ? 'pf_discovery_failed' : `pf_${step.replaceAll(' ', '_')}_failed`, status: 502 });
+  };
+  const call = async (url, { step, method = 'GET', headers = {}, body } = {}) => {
+    let res;
+    try { res = await fetchImpl(url, { method, headers, ...(body !== undefined ? { body } : {}), signal: AbortSignal.timeout(8000), redirect: 'manual' }); }
+    catch (error) { throw transport(step, error); }
+    if (res.status >= 300 && res.status < 400) throw Object.assign(new Error(`PingFederate ${step}: a redirect was returned; pi.flow does not follow redirects`), { code: `piflow_${step === 'credential check' ? 'check' : step}_redirect`, status: 502 });
     let json = null; let text = null;
     const ct = String(res.headers.get('content-type') || '');
-    if (ct.includes('json')) { try { json = await res.json(); } catch { json = null; } }
-    if (!json) { try { text = await res.text(); } catch { text = null; } }
+    try {
+      if (ct.includes('json')) json = await res.json();
+      if (!json) text = await res.text();
+    } catch (error) { throw transport(step, error); }
     return { status: res.status, ok: res.ok, json, text, setCookies: [...res.headers.getSetCookie?.() || res.headers.raw?.()['set-cookie'] || []] };
   };
 
   async function discover() {
     const well = `${cfg.pfBase.replace(/\/+$/, '')}/.well-known/openid-configuration`;
-    const r = await call(well, { headers: { Accept: 'application/json' } });
+    const r = await call(well, { step: 'discovery', headers: { Accept: 'application/json' } });
     const d = r.json;
     if (!r.ok || typeof d?.authorization_endpoint !== 'string' || typeof d?.token_endpoint !== 'string') {
       throw Object.assign(new Error('PingFederate discovery failed'), { code: 'pf_discovery_failed', status: 502 });
     }
-    return { pfOrigin: new URL(cfg.pfBase).origin, authorizationEndpoint: d.authorization_endpoint, tokenEndpoint: d.token_endpoint };
+    const base = new URL(cfg.pfBase);
+    const sameOrigin = (value) => { try { return new URL(value, base).origin === base.origin; } catch { return false; } };
+    if (!sameOrigin(d.authorization_endpoint) || !sameOrigin(d.token_endpoint)) throw Object.assign(new Error('PingFederate discovery named an endpoint outside PF_BASE_URL'), { code: 'pf_discovery_failed', status: 502 });
+    const prefix = base.pathname.replace(/\/+$/, '');
+    const flowUrl = (flow, action, fallback) => {
+      const href = flow?._links?.[action]?.href;
+      let url;
+      try { url = new URL(href || `${prefix}/pf-ws/authn/flows/${fallback}`, base); } catch { url = null; }
+      if (!url || url.origin !== base.origin || (prefix && !url.pathname.startsWith(`${prefix}/`)) || url.username || url.password || url.search || url.hash) {
+        throw Object.assign(new Error(`PingFederate named an unsafe ${action} endpoint`), { code: 'piflow_endpoint_refused', status: 502 });
+      }
+      return url.toString();
+    };
+    return { authorizationEndpoint: d.authorization_endpoint, tokenEndpoint: d.token_endpoint, flowUrl };
   }
 
   async function tokenRedeem({ metadata, params }) {
     const basic = Buffer.from(`${cfg.pfAuthClientId}:${cfg.pfAuthClientSecret}`).toString('base64');
     return call(metadata.tokenEndpoint, {
+      step: 'token',
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Basic ${basic}`, Accept: 'application/json' },
       body: new URLSearchParams(params).toString(),
@@ -90,27 +118,27 @@ export function createPiFlowLogin({ cfg, fetchImpl, now = Date.now }) {
       const nonce = crypto.randomBytes(24).toString('base64url');
       const metadata = await discover();
       const url = new URL(metadata.authorizationEndpoint);
-      url.search = new URLSearchParams({
-        response_type: 'code', client_id: cfg.pfAuthClientId, redirect_uri: cfg.pfAuthRedirectUri,
-        scope: cfg.pfAuthScope || 'openid profile', state, nonce,
-        code_challenge: codes.challenge, code_challenge_method: 'S256', response_mode: 'pi.flow',
-      }).toString();
-      const opened = await call(url.toString(), { headers: { Accept: PIFLOW_JSON } });
+      const params = { response_type: 'code', client_id: cfg.pfAuthClientId, redirect_uri: cfg.pfAuthRedirectUri,
+        state, nonce, code_challenge: codes.challenge, code_challenge_method: 'S256', response_mode: 'pi.flow' };
+      // Matching the other PF pi.flow clients: explicitly empty means this client allows only its default scope.
+      if (cfg.pfAuthScope !== '') params.scope = cfg.pfAuthScope || 'openid profile';
+      url.search = new URLSearchParams(params).toString();
+      const opened = await call(url.toString(), { step: 'start', headers: { Accept: PIFLOW_JSON } });
       const flow = opened.json;
       if (!opened.ok || !FLOW_ID.test(String(flow?.id || ''))) {
         throw Object.assign(new Error(`PingFederate did not open a pi.flow (HTTP ${opened.status})`), { code: 'piflow_not_opened', status: 502 });
       }
-      return { kind: 'piflow', flowId: flow.id, metadata, codes, state, nonce, jar: mergeCookies({}, opened.setCookies),
+      return { kind: 'piflow', flowId: flow.id, flow, metadata, codes, state, nonce, jar: mergeCookies({}, opened.setCookies),
         status: flow.status, expiresAt: now() + RUN_TTL_MS, steps: 1 };
     },
 
     submit: async (run, { username, password } = {}) => {
-      if (!run || run.kind !== 'piflow') throw Object.assign(new Error('start the sign-in first'), { code: 'no_run', status: 409 });
-      if (run.expiresAt <= now()) throw Object.assign(new Error('the sign-in expired, start again'), { code: 'run_expired', status: 409 });
+      if (!run || run.kind !== 'piflow') throw Object.assign(new Error('start the sign-in first'), { code: 'no_run', status: 409, restartFlow: true });
+      if (run.expiresAt <= now()) throw Object.assign(new Error('the sign-in expired, start again'), { code: 'run_expired', status: 409, restartFlow: true });
       if (typeof username !== 'string' || !username || username.length > 256 || CONTROL.test(username)) throw Object.assign(new Error('bad username'), { code: 'bad_username', status: 400 });
       if (typeof password !== 'string' || !password || password.length > 1024 || CONTROL.test(password)) throw Object.assign(new Error('bad password'), { code: 'bad_password', status: 400 });
-      const url = `${run.metadata.pfOrigin}/pf-ws/authn/flows/${run.flowId}`;
-      let result = await call(url, {
+      let result = await call(run.metadata.flowUrl(run.flow, 'checkUsernamePassword', run.flowId), {
+        step: 'credential check',
         method: 'POST',
         headers: { 'Content-Type': CHECK_USERNAME_PASSWORD, Accept: PIFLOW_JSON, 'X-XSRF-Header': 'PingFederate', Cookie: cookieHeader(run.jar) },
         body: JSON.stringify({ username, password }),
@@ -118,15 +146,15 @@ export function createPiFlowLogin({ cfg, fetchImpl, now = Date.now }) {
       run.jar = mergeCookies(run.jar, result.setCookies);
       let flow = result.json;
       if (!result.ok || !flow) {
-        if (result.status === 404) throw Object.assign(new Error('PingFederate no longer knows this flow'), { code: 'flow_gone', status: 409 });
-        throw Object.assign(new Error('credential check refused'), { code: 'credentials_refused', status: 401 });
+        if (result.status === 404) throw Object.assign(new Error('PingFederate no longer knows this flow'), { code: 'flow_gone', status: 409, restartFlow: true });
+        throw Object.assign(new Error('PingFederate refused the username or password. Try again.'), { code: 'credentials_refused', status: 401, retryable: true });
       }
       let steps = 1;
       while (flow.status !== 'COMPLETED') {
         steps += 1;
         if (steps > MAX_FLOW_STEPS) throw Object.assign(new Error('the flow stopped at a status this sign-in does not drive'), { code: 'flow_stalled', status: 502, detail: flow.status });
         if (flow.status === 'MFA_COMPLETED') {
-          result = await call(url, { method: 'POST', headers: { 'Content-Type': CONTINUE_AUTHENTICATION, Accept: PIFLOW_JSON, 'X-XSRF-Header': 'PingFederate', Cookie: cookieHeader(run.jar) }, body: '{}' });
+          result = await call(run.metadata.flowUrl(flow, 'continueAuthentication', run.flowId), { step: 'resume', method: 'POST', headers: { 'Content-Type': CONTINUE_AUTHENTICATION, Accept: PIFLOW_JSON, 'X-XSRF-Header': 'PingFederate', Cookie: cookieHeader(run.jar) }, body: '{}' });
           run.jar = mergeCookies(run.jar, result.setCookies);
           flow = result.json;
           if (!result.ok || !flow) throw Object.assign(new Error(`the flow stalled at ${flow?.status ?? `HTTP ${result.status}`}`), { code: 'flow_stalled', status: 502 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createApp } from '../src/app.js';
 import { s256 } from '../src/authserver.js';
+import { createPiFlowLogin } from '../src/piFlowLogin.js';
 
 // Netguard: every URL the app tries to fetch is recorded. Only the lab's own loopback address and the one
 // configured PingFederate origin (answered with canned replies here; tests never touch a real PingFederate) may appear.
@@ -16,7 +17,7 @@ async function start(env = {}, pfReply) {
   const fetchImpl = async (url, init) => {
     const target = new URL(url);
     attempts.push(target.origin);
-    if (target.origin === PF) return pfReply(target, init);
+    if (target.origin === PF) return pfReply ? pfReply(target, init) : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
     assert.equal(target.hostname, '127.0.0.1', `unexpected outbound call to ${target.origin}`);
     return fetch(url, init);
   };
@@ -273,25 +274,31 @@ test('rule 19: info reports source mock by default; the switch validates its bod
 });
 
 test('rule 19: with a full sign-in client real is available, switches, and the sign-in drives a canned pi.flow to a subject', async () => {
-  const seen = { states: {}, checkAuth: null, redeemBody: null };
+  const seen = { states: {}, checks: [], scopes: [], redeemBody: null };
   let flowId = 'flow-test-000001';
   let failCheck = false;
   const lab = await start({
     PF_AUTH_CLIENT_ID: 'client-abc',
     PF_AUTH_CLIENT_SECRET: 'secret-xyz',
     PF_AUTH_REDIRECT_URI: 'http://127.0.0.1:1/callback',
-    PF_AUTH_SCOPE: 'openid profile',
   }, (target, init) => {
     const path = target.pathname;
-    const json = (status, body, cookies = []) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...(cookies.length ? { 'set-cookie': cookies } : {}) } });
+    const json = (status, body, cookies = []) => {
+      const response = new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      for (const cookie of cookies) response.headers.append('set-cookie', cookie);
+      return response;
+    };
     if (path === '/.well-known/openid-configuration') return json(200, { issuer: PF, authorization_endpoint: `${PF}/as/authorization.oauth2`, token_endpoint: `${PF}/as/token.oauth2` });
     if (path === '/as/authorization.oauth2') {
       seen.states[target.searchParams.get('state')] = flowId;
-      return json(200, { id: flowId, status: 'USERNAME_PASSWORD_REQUIRED', _links: { 'usernamePassword.check': { href: `${PF}/pf-ws/authn/flows/${flowId}` }, self: { href: `${PF}/pf-ws/authn/flows/${flowId}` } } }, ['ST=st-1; Path=/; HttpOnly']);
+      seen.scopes.push(target.searchParams.get('scope'));
+      seen.authorize = { responseMode: target.searchParams.get('response_mode'), responseType: target.searchParams.get('response_type'), clientId: target.searchParams.get('client_id'), redirectUri: target.searchParams.get('redirect_uri'), nonce: target.searchParams.get('nonce'), challengeMethod: target.searchParams.get('code_challenge_method'), challenge: target.searchParams.get('code_challenge'), redirect: init.redirect };
+      return json(200, { id: flowId, status: 'USERNAME_PASSWORD_REQUIRED', _links: { checkUsernamePassword: { href: `${PF}/pf-ws/authn/flows/${flowId}` }, self: { href: `${PF}/pf-ws/authn/flows/${flowId}` } } }, ['ST=st-1; Path=/; HttpOnly', 'PF.FLOW=flow-cookie; Path=/; HttpOnly']);
     }
     if (path === `/pf-ws/authn/flows/${flowId}`) {
-      seen.checkAuth = init.headers.authorization ?? null;
-      if (failCheck) return json(401, { message: 'invalid credentials' });
+      const headers = Object.fromEntries(Object.entries(init.headers).map(([name, value]) => [name.toLowerCase(), value]));
+      seen.checks.push({ headers, body: JSON.parse(init.body) });
+      if (failCheck) return json(400, { details: [{ code: 'CREDENTIAL_VALIDATION_FAILED' }] });
       const runState = Object.entries(seen.states).reverse().find(([, f]) => f === flowId)?.[0] ?? null;
       return json(200, { status: 'COMPLETED', authorizeResponse: { code: 'code-ok', state: runState } });
     }
@@ -309,19 +316,20 @@ test('rule 19: with a full sign-in client real is available, switches, and the s
     assert.equal(switched.status, 200);
     assert.equal((await switched.json()).source, 'real');
 
-    // the sign-in refuses bad credentials and clears the run
     const start1 = await fetch(`${lab.base}/api/auth/real/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     assert.equal(start1.status, 200);
-    assert.equal((await start1.json()).status, 'USERNAME_PASSWORD_REQUIRED');
+    const opening = await start1.json();
+    assert.equal(opening.status, 'USERNAME_PASSWORD_REQUIRED');
+    assert.deepEqual(opening.actions, ['checkUsernamePassword']);
+    assert.deepEqual(seen.authorize, { responseMode: 'pi.flow', responseType: 'code', clientId: 'client-abc', redirectUri: 'http://127.0.0.1:1/callback', nonce: seen.authorize.nonce, challengeMethod: 'S256', challenge: seen.authorize.challenge, redirect: 'manual' });
+    assert.ok(seen.authorize.nonce && seen.authorize.challenge);
+    assert.equal(seen.scopes[0], 'openid profile');
     failCheck = true;
     const refused = await fetch(`${lab.base}/api/auth/real/credentials`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'jdoe', password: 'wrong' }) });
-    if (refused.status !== 401) console.error('DEBUG refused', refused.status, JSON.stringify(await refused.json()).slice(0, 300));
     assert.equal(refused.status, 401);
     assert.equal((await refused.json()).error, 'credentials_refused');
 
-    // a fresh start, then the happy path: the completed flow's code is redeemed with PKCE and the subject is shown
-    const start2 = await fetch(`${lab.base}/api/auth/real/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    assert.equal(start2.status, 200);
+    // The PingFederate standard: the SAME run takes corrected credentials, so a typo discards no flow or cookies.
     failCheck = false;
     const ok = await fetch(`${lab.base}/api/auth/real/credentials`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'jdoe', password: 'correct' }) });
     assert.equal(ok.status, 200);
@@ -329,7 +337,109 @@ test('rule 19: with a full sign-in client real is available, switches, and the s
     assert.equal(done.ok, true);
     assert.equal(done.subject, 'jdoe');
     assert.equal(done.sub, 'jdoe');
+    assert.equal(seen.checks.length, 2);
+    for (const [index, check] of seen.checks.entries()) {
+      assert.equal(check.headers['content-type'], 'application/vnd.pingidentity.checkUsernamePassword+json');
+      assert.equal(check.headers.accept, 'application/json');
+      assert.equal(check.headers['x-xsrf-header'], 'PingFederate');
+      assert.equal(check.headers.cookie, 'ST=st-1; PF.FLOW=flow-cookie');
+      assert.equal(check.headers.authorization, undefined);
+      assert.deepEqual(check.body, { username: 'jdoe', password: index === 0 ? 'wrong' : 'correct' });
+    }
     assert.match(String(seen.redeemBody), /grant_type=authorization_code/);
     assert.match(String(seen.redeemBody), /code_verifier=/);
+    assert.match(String(seen.redeemBody), /code=code-ok/);
+    assert.doesNotMatch(JSON.stringify(done), /flow-test|code-ok|secret-xyz|st-1|correct|Bearer/);
+
+    // Explicitly empty scope means a restricted PF client's default scope, not an unconditional OpenID scope.
+    const emptyLogin = createPiFlowLogin({ cfg: { pfBase: PF, pfAuthClientId: 'client-abc', pfAuthClientSecret: 'secret-xyz', pfAuthRedirectUri: 'http://127.0.0.1:1/callback', pfAuthScope: '' }, fetchImpl: (url) => {
+      const target = new URL(url);
+      const body = target.pathname === '/.well-known/openid-configuration'
+        ? { authorization_endpoint: `${PF}/as/authorization.oauth2`, token_endpoint: `${PF}/as/token.oauth2` }
+        : { id: flowId, status: 'USERNAME_PASSWORD_REQUIRED', _links: { checkUsernamePassword: { href: `${PF}/pf-ws/authn/flows/${flowId}` } } };
+      if (target.pathname === '/as/authorization.oauth2') seen.scopes.push(target.searchParams.get('scope'));
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    } });
+    await emptyLogin.start();
+    assert.equal(seen.scopes[1], null);
+  } finally { await lab.close(); }
+});
+
+test('a configured PF path prefix is used for credential and continuation links, never for an off-prefix supplied link', async () => {
+  const prefixed = `${PF}/tenant`;
+  const calls = [];
+  const fetchImpl = (url, init) => {
+    const target = new URL(url);
+    calls.push({ path: target.pathname, type: init?.headers?.['Content-Type'], cookie: init?.headers?.Cookie });
+    const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (target.pathname === '/tenant/.well-known/openid-configuration') return json({ authorization_endpoint: `${prefixed}/as/authorization.oauth2`, token_endpoint: `${prefixed}/as/token.oauth2` });
+    if (target.pathname === '/tenant/as/authorization.oauth2') return json({ id: 'flow-prefix-01', status: 'USERNAME_PASSWORD_REQUIRED' });
+    if (target.pathname === '/tenant/pf-ws/authn/flows/flow-prefix-01') {
+      if (init.headers['Content-Type'] === 'application/vnd.pingidentity.checkUsernamePassword+json') {
+        return new Response(JSON.stringify({ status: 'MFA_COMPLETED', _links: { continueAuthentication: { href: `${prefixed}/pf-ws/authn/flows/flow-prefix-01` } } }), { status: 200, headers: { 'content-type': 'application/json', 'set-cookie': 'PF.FLOW=continued; Path=/; HttpOnly' } });
+      }
+      return json({ status: 'COMPLETED', authorizeResponse: { code: 'code-prefixed' } });
+    }
+    if (target.pathname === '/tenant/as/token.oauth2') {
+      const claims = Buffer.from(JSON.stringify({ sub: 'person' })).toString('base64url');
+      return json({ access_token: `header.${claims}.sig` });
+    }
+    return json({});
+  };
+  const login = createPiFlowLogin({ cfg: { pfBase: prefixed, pfAuthClientId: 'client', pfAuthClientSecret: 'secret', pfAuthRedirectUri: 'http://127.0.0.1:1/callback' }, fetchImpl });
+  const run = await login.start();
+  run.state = undefined;
+  await login.submit(run, { username: 'person', password: 'not-echoed' });
+  assert.deepEqual(calls.map((call) => call.path), ['/tenant/.well-known/openid-configuration', '/tenant/as/authorization.oauth2', '/tenant/pf-ws/authn/flows/flow-prefix-01', '/tenant/pf-ws/authn/flows/flow-prefix-01', '/tenant/as/token.oauth2']);
+  assert.equal(calls[3].cookie, 'PF.FLOW=continued');
+  const hostile = createPiFlowLogin({ cfg: { pfBase: prefixed }, fetchImpl });
+  await assert.rejects(hostile.submit({ ...run, expiresAt: Date.now() + 1000, flow: { _links: { checkUsernamePassword: { href: `${PF}/pf-ws/authn/flows/other-flow` } } } }, { username: 'person', password: 'not-echoed' }), (error) => error.code === 'piflow_endpoint_refused');
+});
+
+test('an expired or missing pi.flow tells the browser to start again; discovery cannot direct sign-in to another origin', async () => {
+  const expired = createPiFlowLogin({ cfg: {}, fetchImpl: () => assert.fail('an expired run makes no request'), now: () => 1000 });
+  await assert.rejects(expired.submit({ kind: 'piflow', expiresAt: 999 }, { username: 'person', password: 'not-echoed' }), (error) => error.status === 409 && error.restartFlow === true && error.code === 'run_expired');
+  await assert.rejects(expired.submit(null, { username: 'person', password: 'not-echoed' }), (error) => error.status === 409 && error.restartFlow === true && error.code === 'no_run');
+  const offOrigin = createPiFlowLogin({ cfg: { pfBase: PF }, fetchImpl: () => new Response(JSON.stringify({ authorization_endpoint: 'https://other.invalid/as/authorize', token_endpoint: `${PF}/as/token.oauth2` }), { headers: { 'content-type': 'application/json' } }) });
+  await assert.rejects(offOrigin.start(), (error) => error.code === 'pf_discovery_failed' && error.message === 'PingFederate discovery named an endpoint outside PF_BASE_URL');
+});
+
+test('pi.flow transport failures name the failed hop, redact internals, and keep the flow for a transient credential failure', async () => {
+  const configured = { PF_AUTH_CLIENT_ID: 'client', PF_AUTH_CLIENT_SECRET: 'secret', PF_AUTH_REDIRECT_URI: 'http://127.0.0.1:1/callback' };
+  const discovery = await start(configured, () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'SELF_SIGNED_CERT_IN_CHAIN', message: 'host secret and path private' } }); });
+  try {
+    const response = await fetch(`${discovery.base}/api/auth/real/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(response.status, 502);
+    const body = await response.json();
+    assert.equal(body.error, 'pf_discovery_failed');
+    assert.match(body.message, /discovery.*certificate/i);
+    assert.doesNotMatch(body.message, /private|fetch failed/);
+  } finally { await discovery.close(); }
+
+  let checks = 0;
+  const lab = await start(configured, (target) => {
+    const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+    if (target.pathname === '/.well-known/openid-configuration') return reply(200, { authorization_endpoint: `${PF}/as/authorization.oauth2`, token_endpoint: `${PF}/as/token.oauth2` });
+    if (target.pathname === '/as/authorization.oauth2') return reply(200, { id: 'flow-retry-001', status: 'USERNAME_PASSWORD_REQUIRED', _links: { checkUsernamePassword: {} } });
+    if (target.pathname === '/pf-ws/authn/flows/flow-retry-001') {
+      checks += 1;
+      if (checks === 1) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+      return reply(200, { status: 'COMPLETED', authorizeResponse: { code: 'code' } });
+    }
+    if (target.pathname === '/as/token.oauth2') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ETIMEDOUT' } });
+    throw new Error('unexpected PF path');
+  });
+  try {
+    assert.equal((await fetch(`${lab.base}/api/auth/real/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 200);
+    const transient = await fetch(`${lab.base}/api/auth/real/credentials`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'user', password: 'not-echoed' }) });
+    assert.equal(transient.status, 502);
+    const transientBody = await transient.json();
+    assert.equal(transientBody.error, 'pf_credential_check_failed');
+    assert.match(transientBody.message, /credential check.*connection/i);
+    const token = await fetch(`${lab.base}/api/auth/real/credentials`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'user', password: 'not-echoed' }) });
+    assert.equal(token.status, 502);
+    const tokenBody = await token.json();
+    assert.equal(tokenBody.error, 'pf_token_failed');
+    assert.match(tokenBody.message, /token redemption.*timed out/i);
   } finally { await lab.close(); }
 });

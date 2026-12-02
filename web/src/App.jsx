@@ -23,6 +23,7 @@ import VerifyMark from "./components/VerifyMark.jsx";
 // Opened from Customer Agent LAB (UC43 routes here): strip + header Back only; no tab or vertical is preselected.
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
+import PfSignIn from './PfSignIn.jsx';
 
 export const TABS = [
   { id: 'learn', label: 'Learn', View: Learn },
@@ -59,7 +60,8 @@ export default function App() {
   const [configDone, setConfigDone] = useState(false); // hosted is only known once /api/config has answered
   const [info, setInfo] = useState(null);
   const [config, setConfig] = useState(null);
-  const [realAuth, setRealAuth] = useState({ checked: false, available: false, subject: null, problem: null });
+  const [realAuth, setRealAuth] = useState({ checked: false, available: false, subject: null });
+  const [signInOpen, setSignInOpen] = useState(false);
   const [customer, setCustomer] = useState({ name: 'CIMD Lab', tagline: '' });
   const [vertical, setVertical] = useState(null);
   const [talkOpen, setTalkOpen] = useState(false);
@@ -148,14 +150,11 @@ export default function App() {
   };
   const changeMode = async (next) => {
     const r = await api.setMode(next);
-    if (r.ok) setInfo((x) => ({ ...x, source: r.data?.source ?? next, mode: r.data?.source ?? next }));
-    else setRealAuth((x) => ({ ...x, problem: r.data?.message || 'the switch was refused' }));
-  };
-  const realSignIn = async (username, password) => {
-    const start = await api.realAuthStart();
-    if (!start.ok) return setRealAuth((x) => ({ ...x, problem: start.data?.message || 'PingFederate did not open a flow' }));
-    const done = await api.realAuthCredentials({ username, password });
-    setRealAuth((x) => ({ ...x, problem: done.ok ? null : (done.data?.message || 'the sign-in was refused'), subject: done.ok ? (done.data?.subject ?? null) : null }));
+    if (r.ok) {
+      setInfo((x) => ({ ...x, source: r.data?.source ?? next, mode: r.data?.source ?? next }));
+      if (next === 'real') setSignInOpen(true);
+      else { setSignInOpen(false); setRealAuth((x) => ({ ...x, subject: null })); }
+    }
   };
 
   const Active = TABS.find((t) => t.id === tab).View;
@@ -198,6 +197,8 @@ export default function App() {
             <TopMenu
           postman={{ repo: "curtismu7/cimd-lab", slug: "cimd-lab" }}
             mode={info && configDone && !hosted && tab !== 'h2' ? { value: info.source === 'real' ? 'real' : 'mock', onChange: changeMode, realAvailable: info.realAvailable !== false } : undefined}
+            showSignIn={!presenter && info?.source === 'real' && realAuth.checked && realAuth.available}
+            signedIn={{ subject: realAuth.subject, onSignIn: () => setSignInOpen(true), onSignOut: () => { setRealAuth((x) => ({ ...x, subject: null })); setSignInOpen(false); } }}
             theme={{ value: theme, onChange: setTheme }}
             fontSize={{ value: fontStep, onChange: setFontStep }}
             present={{ active: presenter, onToggle: () => setPresenter((p) => !p), label: 'Presenter mode (P)' }}
@@ -213,19 +214,10 @@ export default function App() {
           </span>
         </span>
         {tablist}
-        {!presenter && info && info.source === 'real' && realAuth.checked && realAuth.available && !realAuth.subject && (
-          <section className="shell-signin" aria-labelledby="real-signin-h">
-            <h2 id="real-signin-h">Sign in with PingFederate</h2>
-            <p>A real pi.flow login runs server-side against the PingFederate named by PF_BASE_URL. The lab shows the subject and keeps no token.</p>
-            <form onSubmit={(e) => { e.preventDefault(); realSignIn(e.target.username.value, e.target.password.value); }} aria-label="Real sign-in">
-              <label className="inline">Username<input name="username" type="text" autoComplete="username" required maxLength={256} /></label>
-              <label className="inline">Password<input name="password" type="password" autoComplete="current-password" required maxLength={1024} /></label>
-              <button type="submit">Sign in</button>
-            </form>
-            {realAuth.problem && <p role="alert">{realAuth.problem}</p>}
-          </section>
-        )}
       </header>
+      {!presenter && info?.source === 'real' && realAuth.checked && realAuth.available && !realAuth.subject && (
+        <PfSignIn open={signInOpen} onClose={() => setSignInOpen(false)} onSignedIn={(data) => { setRealAuth((x) => ({ ...x, subject: data.subject ?? null })); setSignInOpen(false); }} />
+      )}
       {/* aria-label turns the page div into a landmark for the mode line and tagline (axe "region");
           the <main> inside stays top-level, so use a generic region, not a second main. */}
       <div className="page">
