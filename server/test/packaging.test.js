@@ -213,6 +213,20 @@ test('CI: GitHub-hosted runners, checkout v5, Node 26 only, build, test, doctor,
   for (const job of ['build:', 'test:', 'doctor:', 'forbidden-strings:', 'gitleaks:']) assert.ok(ci.includes(`\n  ${job}`), job);
 });
 
+test('local Docker forwards pi.flow client settings and preserves unset versus explicitly empty scope', { skip: spawnSync('docker', ['compose', 'version'], { stdio: 'ignore' }).status === 0 ? false : 'Docker Compose is not available' }, () => {
+  const compose = read('docker-compose.yml');
+  for (const key of ['PF_AUTH_CLIENT_ID', 'PF_AUTH_CLIENT_SECRET', 'PF_AUTH_REDIRECT_URI']) assert.match(compose, new RegExp(`^      ${key}:$`, 'm'));
+  assert.match(compose, /^      PF_AUTH_SCOPE: "\$\{PF_AUTH_SCOPE-openid profile\}"$/m);
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_HOST: process.env.DOCKER_HOST, DOCKER_CONTEXT: process.env.DOCKER_CONTEXT, PF_BASE_URL: '', PF_AUTH_CLIENT_ID: 'client', PF_AUTH_CLIENT_SECRET: 'dummy-test-value', PF_AUTH_REDIRECT_URI: 'http://127.0.0.1:5250/callback' };
+  for (const [label, extra, expected] of [['unset', {}, 'openid profile'], ['explicitly empty', { PF_AUTH_SCOPE: '' }, ''], ['configured', { PF_AUTH_SCOPE: 'profile' }, 'profile']]) {
+    const result = spawnSync('docker', ['compose', 'config', '--format', 'json'], { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const container = JSON.parse(result.stdout).services['cimd-lab'].environment;
+    assert.equal(container.PF_AUTH_SCOPE, expected, label);
+    assert.equal(container.PF_AUTH_CLIENT_SECRET, 'dummy-test-value');
+  }
+});
+
 test('PF_BASE_URL has no default anywhere shipped: .env.example and compose are empty, README and CLAUDE.md say so', () => {
   assert.match(read('.env.example'), /^PF_BASE_URL=$/m);
   assert.match(read('docker-compose.yml'), /PF_BASE_URL: "\$\{PF_BASE_URL:-\}"/);

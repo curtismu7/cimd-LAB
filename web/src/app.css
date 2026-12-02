@@ -169,12 +169,17 @@ th { color: var(--text); }
 .mode-toggle { display: inline-flex; gap: 6px; }
 .mode-toggle button[aria-pressed='true'] { font-weight: 700; text-decoration: underline; }
 /* The real pi.flow sign-in is shell content (standard section 1: sign-in on the shell bar): its own row at the bottom of the bar. */
-.shell-signin { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
-.shell-signin h2 { margin: 0; font-size: 0.95rem; color: var(--on-box); }
-.shell-signin p { margin: 0; font-size: 0.85rem; flex: 1 1 100%; }
-.shell-signin form { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
-.shell-signin label.inline { color: var(--on-box); margin: 0; }
-.shell-signin [role="alert"] { color: var(--danger-text); background: var(--accent-soft); border: 1px solid var(--danger-text); border-radius: 8px; padding: 6px 10px; flex: 0 1 auto; }
+/* PingFederate-standard pi.flow dialog; its frame is the pinned shared FloatingDialog. */
+.signin-modal .fd-body { padding: 0; }
+.signin-modal__hero { padding: 16px; background: var(--accent-gradient); color: var(--on-accent); }
+.signin-modal__welcome { margin: 0; font-size: 1.25em; font-weight: 700; }
+.signin-modal__brand { margin: 2px 0 0; font-weight: 600; letter-spacing: 0.04em; }
+.signin-modal__brand span { font-family: var(--font-mono); font-weight: 400; font-size: 0.85em; margin-left: 6px; }
+.signin-modal__form { display: grid; gap: 6px; padding: 14px 16px 4px; }
+.signin-modal__form > label { font-weight: 600; margin-top: 6px; }
+.signin-modal__form input { width: 100%; }
+.signin-modal__error { margin: 6px 0 0; color: var(--text); overflow-wrap: anywhere; }
+.signin-modal__actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 16px 16px; }
 
 /* Per-edge phase colors (owner, 2026-11-03): a colored line per flow phase, from the shared --dg-* tokens. */
 .edge-red .react-flow__edge-path { stroke: var(--dg-red); }

@@ -13,6 +13,12 @@ services:
       LAB_ALLOWED_HOSTS: ${LAB_ALLOWED_HOSTS:-cimd-lab.local.ping-devops.com}
       CIMD_CLIENT_DEV_LOCAL_URL: "${CIMD_CLIENT_DEV_LOCAL_URL:-}"    # the local client.dev clone lane; empty = preset off
       CIMD_CLIENT_DEV_LOCAL_REDIRECT: "${CIMD_CLIENT_DEV_LOCAL_REDIRECT:-}"
+      # Live pi.flow sign-in: forward only the configured secrets. Scope uses the server's public unset default;
+      # the no-colon default preserves an explicitly empty value, which omits scope for a restricted PF client.
+      PF_AUTH_CLIENT_ID:
+      PF_AUTH_CLIENT_SECRET:
+      PF_AUTH_REDIRECT_URI:
+      PF_AUTH_SCOPE: "${PF_AUTH_SCOPE-openid profile}"
     read_only: true
     tmpfs:
       - /tmp
