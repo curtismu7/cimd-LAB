@@ -141,7 +141,7 @@
       ]
     },
     {
-      "name": "MCP gateway-sim",
+      "name": "MCP gateway simulation",
       "mockOnly": true,
       "description": "Local simulation of the Ping release claim that an MCP gateway prefers CIMD client registration. Every product claim is a Ping release claim, UNVERIFIED on our tenant; no request leaves the lab.",
       "requests": [
