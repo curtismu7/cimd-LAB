@@ -229,9 +229,12 @@ describe('app shell', () => {
 });
 
 describe('exactly one primary button per view state', () => {
-  it('Learn: Simulate', async () => {
+  it('Learn: Simulate on the comparison topic; the other topics have no primary action', async () => {
+    const user = userEvent.setup();
     render(<App />);
     await screen.findByRole('heading', { name: 'What CIMD is' });
+    expect(primaries()).toHaveLength(0);
+    await user.click(screen.getByRole('tab', { name: 'DCR versus CIMD' }));
     expect(primaries().map((b) => b.textContent)).toEqual(['Simulate']);
   });
 

@@ -7,7 +7,7 @@ import { MOCK_TABLE } from '../../../server/src/gateway-sim-table.js';
 import { CLAIMS, TAGS, NOT_STATED, WHY, SLIDE, BANNER_TEXT } from '../../../server/src/gateway-sim-claims.js';
 import { DEFAULTS, LIMITS, DOCUMENTS, FAILURE_POLICIES, METADATA_TAGS } from '../../../server/src/gateway-sim.js';
 
-// The Simulate button of a view's diagram. Learn and H2 Mock render it as the view's primary through a children function
+// The Simulate button of a view's diagram. Learn's comparison topic and H2 Mock render it as the view's primary through a children function
 // (DiagramView.jsx); H2 Live and the PingFederate / Lab views use the plain fallback. Every variant must really start the diagram:
 // a primary button whose onClick does nothing would look right and pass the "one primary" test.
 const json = (data, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => data });
@@ -43,6 +43,7 @@ describe('Simulate really starts the diagram, primary or plain', () => {
     const user = userEvent.setup();
     render(<App />);
     await screen.findByRole('heading', { name: 'What CIMD is' });
+    await user.click(screen.getByRole('tab', { name: 'DCR versus CIMD' }));
     expect(screen.getByRole('button', { name: 'Simulate' })).toHaveClass('primary');
     await expectSimulateStartsTheDiagram(user, 'cimd-vs-dcr');
   });

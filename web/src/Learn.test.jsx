@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Learn from './views/Learn.jsx';
@@ -9,6 +9,8 @@ import {
 // A claim's source has to name at least one known source, so a reader can tell a document's words from the lab's own reasoning.
 const KNOWN = ['RFC 7591', 'CIMD draft', 'MCP spec', 'Claude docs', 'PF docs', 'measured', 'reported', 'inference'];
 const cites = (source) => KNOWN.some((name) => source.includes(name));
+
+beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); });
 
 describe('Learn content data', () => {
   it('has the expanded problem, a row-by-row comparison, what CIMD does not fix, and when to use which', () => {
@@ -71,26 +73,144 @@ describe('registration illustration maths', () => {
 });
 
 describe('Learn view', () => {
-  it('renders every problem item, comparison row and source tag as text', () => {
+  it('renders every problem item, comparison row and source tag as text in its own tab', async () => {
+    const user = userEvent.setup();
     render(<Learn resetKey={0} />);
-    for (const item of PROBLEM) expect(screen.getByText(item.title)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Registration problem' }));
+    for (const item of PROBLEM) {
+      expect(screen.getByRole('heading', { name: item.title, level: 3 })).toBeInTheDocument();
+      expect(screen.getByText(item.text)).toBeInTheDocument();
+      expect(screen.getByText(item.source)).toBeInTheDocument();
+    }
+    for (const name of ['An illustration: how many records?', 'With DCR', 'With CIMD']) expect(screen.getByRole('heading', { name, level: 3 })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'DCR versus CIMD' }));
     for (const row of COMPARISON) {
+      expect(screen.getByRole('heading', { name: row.topic, level: 3 })).toBeInTheDocument();
       const section = screen.getByRole('region', { name: row.topic });
       expect(within(section).getByText(row.dcr)).toBeInTheDocument();
       expect(within(section).getByText(row.cimd)).toBeInTheDocument();
       expect(within(section).getByText(row.source)).toBeInTheDocument();
     }
+    await user.click(screen.getByRole('tab', { name: 'Sources' }));
     for (const [name] of SOURCES) expect(screen.getAllByText(name).length).toBeGreaterThan(0);
   });
 
-  it('renders content as inert text: no links, images or scripts come from it', () => {
+  it('starts with one of the nine sections mounted and uses the ARIA tab pattern', async () => {
+    const user = userEvent.setup();
+    render(<Learn resetKey={0} />);
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(9);
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('id', 'learn-panel');
+    for (const tab of tabs) expect(document.getElementById(tab.getAttribute('aria-controls'))).toBe(panel);
+    expect(tabs.filter((tab) => tab.tabIndex === 0)).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
+    expect(screen.queryByTestId('registration-math')).not.toBeInTheDocument();
+    const first = screen.getByRole('tab', { name: 'What CIMD is' });
+    first.focus();
+    // Attach after native focus: jsdom's focus reveal must not be mistaken for the explicit scroll after Home.
+    const scrollIntoView = vi.fn();
+    first.scrollIntoView = scrollIntoView;
+    expect(first).toHaveAttribute('aria-controls', 'learn-panel');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'learn-tab-what');
+    await user.keyboard('{ArrowRight}');
+    const second = screen.getByRole('tab', { name: 'Registration problem' });
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute('tabindex', '0');
+    expect(first).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByTestId('registration-math')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'What CIMD is' })).not.toBeInTheDocument();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    await user.keyboard('{Home}');
+    expect(first).toHaveAttribute('aria-selected', 'true');
+    expect(first).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowRight}');
+    expect(first).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('arrows start from the focused topic even when it was not selected', async () => {
+    const user = userEvent.setup();
+    render(<Learn resetKey={0} />);
+    await user.click(screen.getByRole('tab', { name: 'Sources' }));
+    screen.getByRole('tab', { name: 'What CIMD is' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Registration problem' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Registration problem' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('registration-math')).toBeInTheDocument();
+  });
+
+  it('left and right arrows used in a field do not switch topics; a selected tab can be clicked repeatedly', async () => {
+    const user = userEvent.setup();
+    render(<Learn resetKey={0} />);
+    const second = screen.getByRole('tab', { name: 'Registration problem' });
+    await user.click(second);
+    await user.click(second);
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(second).toHaveFocus();
+    const people = screen.getByLabelText('People connecting');
+    people.focus();
+    await user.keyboard('{ArrowLeft}{ArrowRight}');
+    expect(second).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('a top-level reset returns to the first topic', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Learn resetKey={0} />);
+    await user.click(screen.getByRole('tab', { name: 'Sources' }));
+    expect(screen.getByRole('heading', { name: 'Sources, and how to read the tags' })).toBeInTheDocument();
+    rerender(<Learn resetKey={1} />);
+    expect(screen.getByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sources, and how to read the tags' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the limitations, choice, document fields, validation rules and policy explanation in their own tabs', async () => {
+    const user = userEvent.setup();
     const { container } = render(<Learn resetKey={0} />);
-    expect(container.querySelectorAll('a, img, script, iframe').length).toBe(0);
+    const select = async (name) => {
+      await user.click(screen.getByRole('tab', { name }));
+      expect(container.querySelectorAll('h4')).toHaveLength(0);
+    };
+    await select('Limitations');
+    for (const item of NOT_FIXED) {
+      expect(screen.getByRole('heading', { name: item.title, level: 3 })).toBeInTheDocument();
+      expect(screen.getByText(item.text)).toBeInTheDocument();
+      expect(screen.getByText(item.source)).toBeInTheDocument();
+    }
+    await select('Which to use');
+    for (const [when, use] of WHEN_TO_USE) {
+      expect(screen.getByText(when)).toBeInTheDocument();
+      expect(screen.getByText(use)).toBeInTheDocument();
+    }
+    await select('Document anatomy');
+    for (const field of ['client_id', 'client_name', 'redirect_uris', 'token_endpoint_auth_method', 'logo_uri, policy_uri, tos_uri, jwks_uri']) expect(screen.getByText(field, { selector: 'dt code' })).toBeInTheDocument();
+    expect(screen.getByText('Required. The https URL of this very document. Must equal the URL it was fetched from.')).toBeInTheDocument();
+    await select('Validation rules');
+    expect(screen.getAllByRole('listitem')).toHaveLength(6);
+    expect(screen.getByText(/client_id is an https URL with a path/)).toBeInTheDocument();
+    expect(screen.getByText(/Otherwise the server could be made to fetch from inside its own network/)).toBeInTheDocument();
+    await select('No policy match');
+    expect(screen.getByText(/PingFederate answers HTTP 400 on the authorize request and never fetches the document/)).toBeInTheDocument();
+  });
+
+  it('renders each section as inert text: no links, images or scripts come from it', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Learn resetKey={0} />);
+    for (const name of ['What CIMD is', 'Registration problem', 'DCR versus CIMD', 'Limitations', 'Which to use', 'Document anatomy', 'Validation rules', 'No policy match', 'Sources']) {
+      await user.click(screen.getByRole('tab', { name }));
+      expect(container.querySelectorAll('a, img, script, iframe').length).toBe(0);
+    }
   });
 
   it('the illustration updates as the numbers change and is labelled an illustration', async () => {
     const user = userEvent.setup();
     render(<Learn resetKey={0} />);
+    await user.click(screen.getByRole('tab', { name: 'Registration problem' }));
     expect(screen.getByText(/not a measurement/i)).toBeInTheDocument();
     expect(screen.getByTestId('dcr-records')).toHaveTextContent('30,000');
     const people = screen.getByLabelText('People connecting');
@@ -103,6 +223,7 @@ describe('Learn view', () => {
   it('hostile input in the illustration is clamped on blur, not trusted', async () => {
     const user = userEvent.setup();
     render(<Learn resetKey={0} />);
+    await user.click(screen.getByRole('tab', { name: 'Registration problem' }));
     const people = screen.getByLabelText('People connecting');
     await user.clear(people);
     await user.type(people, '99999999999');
@@ -114,8 +235,10 @@ describe('Learn view', () => {
     expect(people).toHaveValue(1); // blank is the minimum, not a silent default
   });
 
-  it('keeps the unverified statement about PingFederate as a CIMD client', () => {
+  it('keeps the unverified statement about PingFederate as a CIMD client', async () => {
+    const user = userEvent.setup();
     render(<Learn resetKey={0} />);
+    await user.click(screen.getByRole('tab', { name: 'Sources' }));
     expect(screen.getByText(/UNVERIFIED and this lab does not claim it/i)).toBeInTheDocument();
   });
 });
