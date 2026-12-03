@@ -4,6 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { createHost, buildSteps } from './storyWiring.js';
 import { STEPS, scriptKeys } from './storyScript.js';
 import StoryRoot from './StoryRoot.jsx';
+import App from './App.jsx';
+import { createOverlay } from './story/overlay.js';
+import { createStory } from './story/engine.js';
+import { CLAIMS, TAGS, NOT_STATED, WHY, SLIDE, BANNER_TEXT } from '../../server/src/gateway-sim-claims.js';
+import { DEFAULTS, LIMITS, DOCUMENTS, FAILURE_POLICIES, METADATA_TAGS } from '../../server/src/gateway-sim.js';
+import { MOCK_TABLE } from '../../server/src/gateway-sim-table.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -161,6 +167,38 @@ describe('story steps', () => {
     host.dispose();
   });
 
+  it('the first Learn bubble returns to its own topic when Back needs it, without an unnecessary click', async () => {
+    const host = createHost();
+    const steps = buildSteps({ captions: {}, host });
+    const intro = steps.find((s) => s.key === 'learn_intro');
+    document.body.innerHTML = '<button id="learn-tab-what" aria-selected="false">What CIMD is</button>';
+    const tab = document.getElementById('learn-tab-what');
+    const clicked = vi.fn();
+    tab.addEventListener('click', () => { clicked(); tab.setAttribute('aria-selected', 'true'); });
+    await intro.before();
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    await intro.before();
+    expect(clicked).toHaveBeenCalledTimes(1);
+    host.dispose();
+  });
+
+  it('the Learn math bubble selects the second topic through the page tab only when needed', async () => {
+    const host = createHost();
+    const steps = buildSteps({ captions: {}, host });
+    const math = steps.find((s) => s.key === 'learn_math');
+    const clicked = vi.fn();
+    document.body.innerHTML = '<button id="learn-tab-problem" aria-selected="false">Registration problem</button>';
+    const tab = document.getElementById('learn-tab-problem');
+    tab.addEventListener('click', () => { clicked(); tab.setAttribute('aria-selected', 'true'); });
+    await math.before();
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    await math.before();
+    expect(clicked).toHaveBeenCalledTimes(1);
+    host.dispose();
+  });
+
   it('the liveMode before-switch clicks Live only when Mock is selected', async () => {
     const host = createHost();
     const steps = buildSteps({ captions: {}, host });
@@ -173,6 +211,76 @@ describe('story steps', () => {
     await h2prompt.before();   // already live: no second click needed, no throw
     host.dispose();
   });
+});
+
+describe('Learn tabs with the real App and Story engine', () => {
+  const storyAt = async (story, key) => {
+    await waitFor(() => expect(story.state()).toMatchObject({ active: true, status: 'showing', key }));
+  };
+  const selectedTopic = (name) => waitFor(() => expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true'));
+
+  it('advances, goes Back, replays and restarts through the real nested tabs and bubble targets', async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem('cimd-mode-seen-mock', '1');
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (url === '/api/info') return { ok: true, status: 200, json: async () => ({ source: 'mock', realAvailable: false }) };
+      if (url === '/api/auth/real/config') return { ok: true, status: 200, json: async () => ({ available: false }) };
+      if (url === '/api/config') return { ok: true, status: 200, json: async () => ({ customer: { name: 'CIMD Lab' } }) };
+      if (url === '/api/gateway-sim/info') return { ok: true, status: 200, json: async () => ({ schema: 'cimd-gateway-sim/1', banner: BANNER_TEXT, slide: SLIDE, tags: TAGS, claims: CLAIMS, notStated: NOT_STATED, why: WHY, defaults: DEFAULTS, limits: LIMITS, documents: DOCUMENTS, failurePolicies: FAILURE_POLICIES, metadataTags: METADATA_TAGS }) };
+      if (url === '/api/gateway-sim/mock') return { ok: true, status: 200, json: async () => MOCK_TABLE };
+      return { ok: true, status: 200, json: async () => ({}) };
+    }));
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Sources' })).toBeInTheDocument());
+    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
+    const caps = await fetchStory();
+    const host = createHost({ settleMs: 0 });
+    const overlay = createOverlay();
+    const story = createStory({ steps: buildSteps({ captions: caps, host }), captions: caps, overlay, host });
+    try {
+      // Start while the lesson is not mounted: the engine returns through the page's real top-level tabs.
+      await act(async () => { await story.start(); });
+      await storyAt(story, 'h2_note');
+      await act(async () => { await story.next(); });
+      await storyAt(story, 'opening');
+      await act(async () => { await story.next(); });
+      await storyAt(story, 'learn_intro');
+      await selectedTopic('What CIMD is');
+      expect(document.querySelector('.story-bub h3')).toHaveTextContent(caps.steps.learn_intro.title);
+
+      await act(async () => { await story.next(); });
+      await storyAt(story, 'learn_math');
+      await selectedTopic('Registration problem');
+      expect(screen.getByTestId('registration-math')).toBeInTheDocument();
+      expect(document.querySelector('.story-hl')).not.toBeNull();
+      expect(document.querySelector('.story-bub h3')).toHaveTextContent(caps.steps.learn_math.title);
+      expect(document.querySelector('.view h2[data-n="1"]')).toBeNull();
+
+      await act(async () => { await story.back(); });
+      await storyAt(story, 'learn_intro');
+      await selectedTopic('What CIMD is');
+      expect(screen.queryByTestId('registration-math')).not.toBeInTheDocument();
+      await act(async () => { await story.next(); });
+      await storyAt(story, 'learn_math');
+      await selectedTopic('Registration problem');
+
+      // Restart with the second topic still selected: the first bubble must restore its own target.
+      await act(async () => { await story.start(); });
+      await storyAt(story, 'h2_note');
+      await act(async () => { await story.next(); });
+      await storyAt(story, 'opening');
+      await act(async () => { await story.next(); });
+      await storyAt(story, 'learn_intro');
+      await selectedTopic('What CIMD is');
+      expect(screen.queryByTestId('registration-math')).not.toBeInTheDocument();
+
+      await act(async () => { await story.exit(); story.destroy(); host.dispose(); overlay.destroy(); });
+    } finally {
+      await act(async () => { await story.exit(); story.destroy(); host.dispose(); overlay.destroy(); });
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  }, 30000);
 });
 
 describe('StoryRoot in the page', () => {

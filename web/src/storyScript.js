@@ -16,8 +16,8 @@ export const STEPS = [
   { key: 'opening', type: 'slide', trigger: 'load', tab: 'learn' },
 
   // ---- the Learn tab: what CIMD is, and the registration-cost illustration (a diagram, not a run: no run events fire here)
-  { key: 'learn_intro', type: 'bubble', tab: 'learn', trigger: 'load', target: { selector: '.view h2[data-n="1"]' }, prefer: 'right' },
-  { key: 'learn_math', type: 'bubble', tab: 'learn', trigger: 'load', target: '[data-testid=registration-math]', prefer: 'above' },
+  { key: 'learn_intro', type: 'bubble', tab: 'learn', before: 'learnWhat', trigger: 'load', target: { selector: '.view h2[data-n="1"]' }, prefer: 'right' },
+  { key: 'learn_math', type: 'bubble', tab: 'learn', before: 'learnProblem', trigger: 'load', target: '[data-testid=registration-math]', prefer: 'above' },
 
   // ---- the CIMD-on-the-MCP-gateway tab: the simulation, its tags, one run
   { key: 'h2_intro', type: 'bubble', tab: 'h2', trigger: 'load', target: '[data-testid=h2-banner]', prefer: 'below' },

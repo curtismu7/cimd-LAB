@@ -4,7 +4,7 @@
 .app { font-size: calc(14px * var(--scale)); min-height: 100vh; padding-bottom: 48px; }
 .page { max-width: 2200px; margin: 0 auto; min-width: 0; }
 /* Running text keeps a readable line length inside the wide frame; cards, tables and JSON panes use the full width. */
-.view > p, .view section > p, .card > p { max-width: 80ch; }
+.view > p, .view section > p, .learn-panel > p, .card > p { max-width: 80ch; }
 .app.presenter { --scale: 1.3; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* App shell (STANDALONE-UI-PATTERNS.md section 1): Core Dark bar in both themes, Ping Red gradient rule. The bar bleeds to the window edge
@@ -101,16 +101,27 @@ th { color: var(--text); }
 .story-beat h3 { margin: 0 0 4px; }
 .story-beat p { margin: 0; max-width: 70ch; }
 
-/* Learn: the expanded registration problem and the DCR versus CIMD comparison. Stacks on a phone. */
+/* Learn: one numbered topic at a time. The tab row scrolls inside its own box, never widens the page. */
+.learn-tabs { display: flex; gap: 4px; margin: 16px 0 24px; padding: 6px; scroll-padding: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.learn-tabs [role=tab] { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 6px 12px; white-space: nowrap; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
+.learn-tabs [role=tab][aria-selected=true] { background: var(--surface-2); color: var(--text); border-color: var(--text); font-weight: 700; box-shadow: inset 0 -3px 0 var(--accent-line); }
+.learn-tabs [role=tab] > span { display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; border: 1px solid currentcolor; border-radius: 999px; font: 700 0.75rem var(--font-mono); }
+.learn-panel:focus { outline-offset: 8px; }
+.learn-panel > h2:first-child { margin-top: 0; }
+.learn-panel > h3:first-child { margin-top: 0; }
+.learn-panel > .card { margin-top: 0; }
+.learn-panel > .diagram { margin-top: 0; }
+
+/* The expanded registration problem and the DCR versus CIMD comparison. Stacks on a phone. */
 .problem { padding-left: 1.2em; }
 .problem li { margin: 0 0 16px; }
-.problem h4 { margin: 0 0 4px; }
+.problem h3 { margin: 0 0 4px; }
 .problem p { margin: 0; max-width: 70ch; }
 .src { margin: 4px 0 0; color: var(--muted); font-size: 0.85em; }
 .src-label { text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.8em; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-right: 4px; }
 .cmp { display: grid; gap: 12px; }
 .cmp-row { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
-.cmp-row h4 { margin: 0 0 8px; }
+.cmp-row h3 { margin: 0 0 8px; }
 .cmp-cols { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .cmp-cols p { margin: 4px 0 0; }
 .cmp-tag { display: inline-block; font-weight: 700; font-size: 0.8em; letter-spacing: 0.04em; padding: 1px 8px; border-radius: 4px; border: 1px solid var(--border); color: var(--text); }
@@ -119,7 +130,7 @@ th { color: var(--text); }
 @media (max-width: 900px) { .calc-inputs { grid-template-columns: 1fr; } }
 .calc-field { display: grid; gap: 4px; font-weight: 700; }
 .calc-field input { width: 100%; }
-.calc-out h4 { margin: 0 0 4px; }
+.calc-out h3 { margin: 0 0 4px; }
 .calc-out p { margin: 0; }
 
 /* H2 2026 tab: claim tags, the Mock/Live toggle, the Mock table, the Live form and the result. */

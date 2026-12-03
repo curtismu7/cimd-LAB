@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import DiagramView from '../DiagramView.jsx';
 import Json from '../components/JsonPane.jsx';
 import {
@@ -30,6 +30,18 @@ const RULES = [
 
 const fmt = (n) => n.toLocaleString('en-US');
 
+const SECTIONS = [
+  ['what', 'What CIMD is'],
+  ['problem', 'Registration problem'],
+  ['comparison', 'DCR versus CIMD'],
+  ['limits', 'Limitations'],
+  ['choose', 'Which to use'],
+  ['anatomy', 'Document anatomy'],
+  ['validation', 'Validation rules'],
+  ['pf', 'No policy match'],
+  ['sources', 'Sources'],
+];
+
 function Source({ children }) {
   return <p className="src"><span className="src-label">Source</span> {children}</p>;
 }
@@ -57,7 +69,7 @@ function RegistrationMath() {
   );
   return (
     <div className="card calc" data-testid="registration-math">
-      <h4>An illustration: how many records?</h4>
+      <h3>An illustration: how many records?</h3>
       <p className="hint">
         Illustration, not a measurement. It uses the one behaviour Anthropic's documentation states: with DCR, Claude registers a
         new client on every fresh connection.
@@ -69,11 +81,11 @@ function RegistrationMath() {
       </div>
       <div className="two-col calc-out" role="status" aria-live="polite">
         <div>
-          <h4>With DCR</h4>
+          <h3>With DCR</h3>
           <p><strong data-testid="dcr-records">{fmt(result.dcrRecords)}</strong> registrations stored on the server, each one to be found and cleaned up later.</p>
         </div>
         <div>
-          <h4>With CIMD</h4>
+          <h3>With CIMD</h3>
           <p><strong data-testid="cimd-records">{fmt(result.cimdRecords)}</strong> per-client records on the server. The assistants publish <strong data-testid="cimd-docs">{fmt(result.cimdDocuments)}</strong> documents between them, owned by the assistants.</p>
         </div>
       </div>
@@ -81,16 +93,67 @@ function RegistrationMath() {
   );
 }
 
+function LearnSectionTabs({ selected, onSelect }) {
+  const refs = useRef([]);
+  const select = (index) => {
+    onSelect(SECTIONS[index][0]);
+    const tab = refs.current[index];
+    tab?.focus();
+    // Native focus may reveal only preceding content, leaving a Home-selected first tab partly clipped.
+    tab?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  };
+  const onKeyDown = (event) => {
+    // Programmatic focus can be on a topic that is not selected yet; start from the focused tab, not stale selection state.
+    const focused = SECTIONS.findIndex(([id]) => event.target.id === `learn-tab-${id}`);
+    const here = focused >= 0 ? focused : SECTIONS.findIndex(([id]) => id === selected);
+    const next = { ArrowRight: (here + 1) % SECTIONS.length, ArrowLeft: (here - 1 + SECTIONS.length) % SECTIONS.length, Home: 0, End: SECTIONS.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    select(next);
+  };
+  const onClick = (index, event) => {
+    onSelect(SECTIONS[index][0]);
+    // Shared tab styling removes a pointer click's focus by design; retain the ARIA tab pattern in this component.
+    event.currentTarget.focus();
+  };
+  return (
+    <nav className="learn-tabs" role="tablist" aria-label="Learn topics" onKeyDown={onKeyDown}>
+      {SECTIONS.map(([id, label], index) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          id={`learn-tab-${id}`}
+          ref={(node) => { refs.current[index] = node; }}
+          aria-selected={selected === id}
+          aria-controls="learn-panel"
+          title={label}
+          tabIndex={selected === id ? 0 : -1}
+          onClick={(event) => onClick(index, event)}
+        ><span aria-hidden="true">{index + 1}</span>{label}</button>
+      ))}
+    </nav>
+  );
+}
+
 export default function Learn({ resetKey }) {
+  const [section, setSection] = useState(SECTIONS[0][0]);
+  useEffect(() => { if (resetKey) setSection(SECTIONS[0][0]); }, [resetKey]);
   return (
     <div className="view" key={resetKey}>
+      <LearnSectionTabs selected={section} onSelect={setSection} />
+      <div className="learn-panel" role="tabpanel" id="learn-panel" aria-labelledby={`learn-tab-${section}`} tabIndex={0}>
+      {section === 'what' && <>
       <h2 data-n="1">What CIMD is</h2>
       <p>
         An OAuth Client ID Metadata Document (CIMD) lets a client use an https URL as its client_id.
         The authorization server fetches the JSON document behind that URL and reads the client's name, redirect addresses and
         settings from it. The client is never registered with the server beforehand.
       </p>
-      <h3 data-n="2">The registration problem, in full</h3>
+      </>}
+      {section === 'problem' && <>
+      <h2 data-n="2">The registration problem, in full</h2>
       <p>
         Every OAuth client has to tell a server who it is before the flow starts. Three ways to do that exist today:
         a person registers the client by hand, the client registers itself (DCR), or the client points at a document it owns (CIMD).
@@ -99,15 +162,17 @@ export default function Learn({ resetKey }) {
       <ol className="problem">
         {PROBLEM.map((item) => (
           <li key={item.title}>
-            <h4>{item.title}</h4>
+            <h3>{item.title}</h3>
             <p>{item.text}</p>
             <Source>{item.source}</Source>
           </li>
         ))}
       </ol>
       <RegistrationMath />
+      </>}
 
-      <h3 data-n="3">DCR versus CIMD, row by row</h3>
+      {section === 'comparison' && <>
+      <h2 data-n="3">DCR versus CIMD, row by row</h2>
       <p>
         In one line: with DCR the server hands out the id and keeps a record; with CIMD the client already has an id, which is the
         address of a document it owns, and the server reads that document when it needs it.
@@ -115,7 +180,7 @@ export default function Learn({ resetKey }) {
       <div className="cmp">
         {COMPARISON.map((row) => (
           <section key={row.topic} className="cmp-row" aria-label={row.topic}>
-            <h4>{row.topic}</h4>
+            <h3>{row.topic}</h3>
             <div className="cmp-cols">
               <div><span className="cmp-tag">DCR</span><p>{row.dcr}</p></div>
               <div><span className="cmp-tag cmp-tag-cimd">CIMD</span><p>{row.cimd}</p></div>
@@ -127,24 +192,30 @@ export default function Learn({ resetKey }) {
       <DiagramView id="cimd-vs-dcr" resetKey={resetKey}>
         {(simulate) => <button type="button" className="primary" onClick={simulate}>Simulate</button>}
       </DiagramView>
+      </>}
 
-      <h3 data-n="4">What CIMD does not fix</h3>
+      {section === 'limits' && <>
+      <h2 data-n="4">What CIMD does not fix</h2>
       <ul className="problem">
         {NOT_FIXED.map((item) => (
           <li key={item.title}>
-            <h4>{item.title}</h4>
+            <h3>{item.title}</h3>
             <p>{item.text}</p>
             <Source>{item.source}</Source>
           </li>
         ))}
       </ul>
+      </>}
 
-      <h3 data-n="5">Which one to use</h3>
+      {section === 'choose' && <>
+      <h2 data-n="5">Which one to use</h2>
       <dl className="fields">
         {WHEN_TO_USE.map(([when, use]) => <div key={when}><dt>{when}</dt><dd>{use}</dd></div>)}
       </dl>
+      </>}
 
-      <h3 data-n="6">Anatomy of a document</h3>
+      {section === 'anatomy' && <>
+      <h2 data-n="6">Anatomy of a document</h2>
       <Json label="Client ID Metadata Document" hot={CIMD_HOT} value={`{
   "client_id": "https://app.example/oauth/client.json",
   "client_name": "Sample app",
@@ -155,20 +226,26 @@ export default function Learn({ resetKey }) {
       <dl className="fields">
         {FIELDS.map(([name, text]) => <div key={name}><dt><code>{name}</code></dt><dd>{text}</dd></div>)}
       </dl>
+      </>}
 
-      <h3 data-n="7">The validation rules this lab applies, and why</h3>
+      {section === 'validation' && <>
+      <h2 data-n="7">The validation rules this lab applies, and why</h2>
       <ul className="rules">
         {RULES.map(([rule, why]) => <li key={rule}><strong>{rule}.</strong> {why}</li>)}
       </ul>
+      </>}
 
-      <h3 data-n="8">What PingFederate does when no policy matches</h3>
+      {section === 'pf' && <>
+      <h2 data-n="8">What PingFederate does when no policy matches</h2>
       <p>
         PingFederate only fetches a client's document when an enabled CIMD policy matches the client_id URL, and a policy takes one metadata URL.
         When no policy matches, PingFederate answers HTTP 400 on the authorize request and never fetches the document.
         The lab shows this as the <code>rejected</code> verdict.
       </p>
+      </>}
 
-      <h3 data-n="9">Sources, and how to read the tags</h3>
+      {section === 'sources' && <>
+      <h2 data-n="9">Sources, and how to read the tags</h2>
       <p className="hint">Read on 2026-10-29. A tag on a claim names where it comes from; "inference" means the lab reasoned it out and no source says it.</p>
       <dl className="fields">
         {SOURCES.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}
@@ -177,6 +254,8 @@ export default function Learn({ resetKey }) {
         Scope: in the PingFederate view the lab is the client and PingFederate is the server. Whether PingFederate can itself act as a CIMD client
         is UNVERIFIED and this lab does not claim it.
       </p>
+      </>}
+      </div>
     </div>
   );
 }

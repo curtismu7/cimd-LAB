@@ -107,6 +107,16 @@ function targetFor(doc, t, host) {
 
 // ---- steps that need a page action before their bubble shows
 const Befores = {
+  // Back from the second topic must restore the first target as well. Story uses the page's own tabs, never React state.
+  learnWhat: async (doc, host) => {
+    const btn = byId(doc, 'learn-tab-what');
+    if (btn && btn.getAttribute('aria-selected') !== 'true') { btn.click(); await host._sleep(host._settleMs); }
+  },
+  // The math illustration now lives on the second Learn topic. Story uses the page's own tab; it never reaches into React state.
+  learnProblem: async (doc, host) => {
+    const btn = byId(doc, 'learn-tab-problem');
+    if (btn && btn.getAttribute('aria-selected') !== 'true') { btn.click(); await host._sleep(host._settleMs); }
+  },
   // The H2 result only exists in the tab's Live mode; Story switches the tab over before the prompt step.
   liveMode: async (doc, host) => {
     const btn = [...doc.querySelectorAll('[role=group][aria-label="Mode for this tab"] button')].find((b) => text(b) === 'Live (local engine)');

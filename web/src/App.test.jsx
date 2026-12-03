@@ -119,7 +119,7 @@ describe('tablist follows the ARIA tab pattern', () => {
 
   it('only the selected tab is in the tab order, and the panel is labelled by it', async () => {
     render(<App />);
-    expect(await screen.findByText('What CIMD is')); // the panel is in
+    expect(await screen.findByRole('heading', { name: 'What CIMD is' })); // the panel is in
     expect(document.getElementById('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-learn');
     expect(document.querySelector('#tabpanel').tagName).toBe('MAIN'); // no tabpanel role: axe aria-allowed-role refuses it on <main>
     for (const name of names) expect(tab(name)).toHaveAttribute('tabindex', name === 'Learn' ? '0' : '-1');
