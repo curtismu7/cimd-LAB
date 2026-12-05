@@ -187,7 +187,6 @@ export default function App() {
     <div className={`app${presenter ? ' presenter' : ''}`}>
       <header className="shell-bar">
         <span className="shell-brand">
-          <span className="brand-mark" aria-hidden="true">P</span>
           <span className="shell-brand__text">
             <h1 className="shell-brand__name">{customer.name}</h1>
           </span>
