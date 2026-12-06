@@ -35,11 +35,11 @@ const toForm = (input) => ({ ...input, allowlist: input.allowlist.join('\n') });
 const fromForm = (form) => ({ ...form, allowlist: form.allowlist.split('\n').filter((line) => line.trim() !== ''), attempts: Number(form.attempts) });
 
 // children = the submit button: the view places its own primary action (the Mock view's primary is the diagram's Simulate instead).
-export default function H2View({ resetKey = 0, presenter = false, source }) {
-  return <H2Body key={resetKey} resetKey={resetKey} presenter={presenter} source={source} />;
+export default function H2View({ resetKey = 0, presenter = false, source, observation = null }) {
+  return <H2Body key={resetKey} resetKey={resetKey} presenter={presenter} source={source} observation={observation} />;
 }
 
-function H2Body({ resetKey, presenter, source }) {
+function H2Body({ resetKey, presenter, source, observation }) {
   const [info, setInfo] = useState(null);
   const [failed, setFailed] = useState(false);
   const [table, setTable] = useState(null);
@@ -47,8 +47,15 @@ function H2Body({ resetKey, presenter, source }) {
   const [form, setForm] = useState(null);
   const [run, setRun] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [runKey, setRunKey] = useState(); // undefined: nothing tried yet; null: the last attempt began no run; else the id of the run it began
+  const [runKey, setRunKey] = useState(observation?.kind === 'h2' ? observation.runId : undefined); // undefined: nothing tried yet; null: the last attempt began no run; else an exact run id
   const seq = useRef(0);
+
+  useEffect(() => {
+    if (observation?.kind !== 'h2' || !observation.runId || !info) return;
+    disown();
+    setRunKey(observation.runId);
+    setMode('live');
+  }, [observation, info]);
 
   useEffect(() => {
     let live = true;

@@ -38,6 +38,7 @@ export function createAuthServer({
   allowedHosts = null,
   now = Date.now,
   touch = () => {},
+  isCurrent = () => true, // canceled chat work cannot repopulate the workspace Reset has just cleared
   onDecision = () => {}, // (req, event): one call per decision, for the run record and the stdout line (see runLog.js)
 } = {}) {
   const router = express.Router();
@@ -121,7 +122,9 @@ export function createAuthServer({
 
   router.get('/authorize', async (req, res) => {
     try {
+      if (!isCurrent(req)) fail('canceled', 'pending', 'This chat operation was canceled');
       const result = await evaluate(req.query);
+      if (!isCurrent(req)) fail('canceled', 'pending', 'This chat operation was canceled');
       onDecision(req, { step: 'authorize', outcome: 'allowed', client: show(result.clientId), detail: { checks: result.checks.length } });
       const { pending } = storeFor(req.workspaceId);
       prune(pending, now);

@@ -18,10 +18,10 @@ export function Trace({ trace }) {
   ));
 }
 
-export default function LabView({ resetKey, source }) {
+export default function LabView({ resetKey, source, observation }) {
   const [run, setRun] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [runKey, setRunKey] = useState(); // undefined: nothing tried yet; null: the last attempt began no run; else the id of the run it began
+  const [runKey, setRunKey] = useState(observation?.kind === 'tester' ? observation.runId : undefined); // undefined: nothing tried yet; null: the last attempt began no run; else an exact run id
   const start = async () => {
     setBusy(true);
     try { window.dispatchEvent(new CustomEvent('cimd:run-start')); } catch { /* no window events */ }

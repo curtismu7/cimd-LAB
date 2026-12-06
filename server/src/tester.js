@@ -76,12 +76,13 @@ export function buildCases({ fixtureBase }) {
   ];
 }
 
-export async function runServerTests({ asBase, fixtureBase, fetchImpl = fetch, headers = {} }) {
+export async function runServerTests({ asBase, fixtureBase, fetchImpl = fetch, headers = {}, signal, onFirstAuthorization }) {
   assertLoopback(asBase);
   const results = [];
   const call = async (method, url, init = {}) => {
     const tp = traceparent();
-    const response = await fetchImpl(url, { ...init, method, headers: { traceparent: tp, ...headers, ...(init.headers ?? {}) } });
+    signal?.throwIfAborted();
+    const response = await fetchImpl(url, { ...init, method, signal, headers: { traceparent: tp, ...headers, ...(init.headers ?? {}) } });
     const text = await response.text();
     let body;
     try { body = JSON.parse(text); } catch { body = text; }
@@ -110,6 +111,8 @@ export async function runServerTests({ asBase, fixtureBase, fetchImpl = fetch, h
     });
     const trace = await call('GET', `${asBase}/authorize?${query}`);
     const { status, body } = trace.response;
+    if (testCase.id === 'good' || testCase.id === 'shared-secret') await onFirstAuthorization?.(testCase.id);
+    signal?.throwIfAborted();
     const pass = status === testCase.expect.status && (!testCase.expect.check || body?.check === testCase.expect.check);
     results.push({
       id: testCase.id,

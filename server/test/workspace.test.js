@@ -220,6 +220,23 @@ test('the workspace cap evicts the least recently used workspace and its state',
   assert.equal(workspaces.has('b'), false);
 });
 
+test('workspace eviction aborts active chat work and revokes its delegated identity', () => {
+  const dropped = [];
+  const workspaces = createWorkspaces({ hosted: true, max: 1, onEvict: (id) => dropped.push(id) });
+  workspaces.touch('a');
+  const active = workspaces.delegateChat('a');
+  const other = workspaces.delegateChat('b');
+  const req = { headers: { 'x-cimd-chat-workspace': active.token }, socket: { remoteAddress: '127.0.0.1' } };
+  workspaces.touch('b');
+  assert.equal(active.signal.aborted, true);
+  assert.equal(other.signal.aborted, false);
+  workspaces.middleware(req, { append() {} }, () => {});
+  assert.notEqual(req.workspaceId, 'a', 'an evicted delegation must not restore its old identity');
+  assert.deepEqual(dropped, ['a']);
+  active.revoke();
+  other.revoke();
+});
+
 test('end to end: the cap drops an evicted visitor\'s pending request', async () => {
   const lab = await start(HOSTED);
   try {

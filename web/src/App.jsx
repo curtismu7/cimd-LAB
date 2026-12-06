@@ -57,6 +57,7 @@ export default function App() {
   const [theme, setTheme] = useState(() => readStored('cimd-theme') ?? 'auto');
   const [fontStep, setFontStep] = useState(() => { try { const f = localStorage.getItem('cimd.font'); return ['S','M','L'].includes(f) ? f : 'M'; } catch { return 'M'; } });
   const [resetKey, setResetKey] = useState(0);
+  const [observation, setObservation] = useState(null);
   const [resetNote, setResetNote] = useState('');
   const [hosted, setHosted] = useState(false);
   const [configDone, setConfigDone] = useState(false); // hosted is only known once /api/config has answered
@@ -130,6 +131,7 @@ export default function App() {
   }, []);
 
   const reset = async () => {
+    setObservation(null); // a one-shot run-id handoff never survives Reset
     const r = await api.reset();
     setResetKey((k) => k + 1);
     setResetNote(r.ok ? 'Reset: server state cleared and diagram positions restored.' : 'Diagram positions restored; the server reset call failed.');
@@ -141,13 +143,23 @@ export default function App() {
     try { const u = new URL(window.location.href); if (u.searchParams.has('story')) { u.searchParams.delete('story'); window.history.replaceState(null, '', u); } } catch { /* no address to tidy */ }
     setToggleKey((k) => k + 1);
   };
+  // A run-id handoff is one shot. Opening its target keeps it for the target's mount; any other tab
+  // consumes it instead of later applying a tester id to the gateway, or an old run to a new visit.
+  const selectTab = (next) => {
+    setObservation(current => current?.kind === (next === 'h2' ? 'h2' : next === 'lab' ? 'tester' : null) ? { ...current } : null);
+    setTab(next);
+  };
   // ARIA tab pattern: one tab in the tab order, arrows/Home/End move focus and select.
+  const observe = (next) => {
+    setObservation(next ? { ...next } : null);
+    setTab(next.kind === 'h2' ? 'h2' : 'lab');
+  };
   const onTabKeyDown = (event) => {
     const here = TABS.findIndex((t) => t.id === tab);
     const target = { ArrowRight: (here + 1) % TABS.length, ArrowLeft: (here - 1 + TABS.length) % TABS.length, Home: 0, End: TABS.length - 1 }[event.key];
     if (target === undefined) return;
     event.preventDefault();
-    setTab(TABS[target].id);
+    selectTab(TABS[target].id);
     tabRefs.current[TABS[target].id]?.focus();
   };
   const changeMode = async (next) => {
@@ -173,14 +185,14 @@ export default function App() {
           aria-selected={tab === t.id}
           aria-controls="tabpanel"
           tabIndex={tab === t.id ? 0 : -1}
-          onClick={() => setTab(t.id)}
+          onClick={() => selectTab(t.id)}
         >{t.label}</button>
       ))}
     </nav>
   ) : (
     <nav className="shell-nav presenter-tabs" aria-label="Views">
       {TABS.map((t) => (
-        <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>
+        <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => selectTab(t.id)}>{t.label}</button>
       ))}
     </nav>
   );
@@ -234,7 +246,7 @@ export default function App() {
         {/* No ARIA tabpanel role on <main>: axe flags role=tabpanel as not allowed for main (aria-allowed-role);
             the tablist's aria-controls still points here by id. */}
         <main id="tabpanel" {...(presenter ? {} : { 'aria-labelledby': `tab-${tab}` })}>
-          <Active resetKey={resetKey} presenter={presenter} vertical={vertical} setVertical={setVertical} source={info?.source} />
+          <Active resetKey={resetKey} presenter={presenter} vertical={vertical} setVertical={setVertical} source={info?.source} observation={observation} onObserve={observe} />
         </main>
       </div>
       <ModeModal mode={info && configDone ? (info.source === 'real' ? 'real' : 'mock') : null} lines={{ ...MODE_LINES, mock: hosted ? MODE_LINES.hosted : MODE_LINES.mock }} suppress={storyOn} storageKey="cimd-mode" />

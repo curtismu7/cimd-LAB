@@ -53,6 +53,104 @@ test('chat primary actions invoke the actual endpoint and return labelled eviden
   } finally { await lab.close(); }
 });
 
+test('hosted chat keeps a cookie-less visitor in one workspace; observation and reset use that exact run', async () => {
+  const lab = await startLab({ env: { MODE: 'hosted', PUBLIC_HOST: 'cimd.example' } });
+  try {
+    const first = await post(lab.base, '/api/chat', { message: 'Run the teaching-server tester' }, { host: 'cimd.example' });
+    assert.equal(first.status, 200);
+    const cookie = first.headers.get('set-cookie').split(';')[0];
+    const answer = await first.json();
+    const record = await fetch(`${lab.base}/api/run-observability/tester?run=${encodeURIComponent(answer.observation.runId)}`, { headers: { cookie, host: 'cimd.example' } });
+    assert.equal(record.status, 200);
+    const body = await record.json();
+    assert.equal(body.record.runId, answer.observation.runId);
+    const wrong = await fetch(`${lab.base}/api/run-observability/tester?run=tester-000000000000`, { headers: { cookie, host: 'cimd.example' } });
+    assert.equal((await wrong.json()).record, null);
+    assert.match((await (await fetch(`${lab.base}/api/run-observability/tester?run=tester-000000000000`, { headers: { cookie, host: 'cimd.example' } })).json()).message, /requested tester run.*(no longer available|not available)/i);
+    const reset = await post(lab.base, '/api/reset', {}, { cookie, host: 'cimd.example' });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.headers.get('set-cookie'), null);
+    const dropped = await fetch(`${lab.base}/api/run-observability/tester?run=${encodeURIComponent(answer.observation.runId)}`, { headers: { cookie, host: 'cimd.example' } });
+    assert.equal((await dropped.json()).record, null);
+    const afterReset = await fetch(`${lab.base}/api/run-observability/tester?run=${encodeURIComponent(answer.observation.runId)}`, { headers: { cookie, host: 'cimd.example' } });
+    assert.match((await afterReset.json()).message, /requested tester run is no longer available/);
+  } finally { await lab.close(); }
+});
+
+test('Reset cancels a chat already fetching a fixture before pending authorization can be stored', async () => {
+  let reached;
+  let release;
+  const first = new Promise(resolve => { reached = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const lab = await startLab({ onFixtureFetch: async (url) => {
+    if (!url.endsWith('/good.json')) return;
+    reached();
+    await gate;
+  }, onFirstAuthorization: () => { throw new Error('a canceled chat must not reach approval'); } });
+  try {
+    const chat = post(lab.base, '/api/chat', { message: 'Run the teaching-server tester' });
+    await first;
+    const reset = await post(lab.base, '/api/reset', {});
+    assert.equal(reset.status, 200);
+    release();
+    const interrupted = await chat;
+    assert.equal(interrupted.status, 502);
+    assert.equal((await interrupted.json()).error, 'lab_flow_failed');
+    assert.equal(lab.attempts.some(url => url.includes('/as/approve')), false);
+    assert.equal(lab.attempts.some(url => url.includes('/as/token')), false);
+  } finally { release(); await lab.close(); }
+});
+
+test('Reset cancels a gated chat tester before approval or token exchange', async () => {
+  let reached;
+  let release;
+  const first = new Promise(resolve => { reached = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const lab = await startLab({ onFirstAuthorization: async () => { reached(); await gate; } });
+  try {
+    const chat = post(lab.base, '/api/chat', { message: 'Run the teaching-server tester' });
+    await first;
+    const reset = await post(lab.base, '/api/reset', {});
+    assert.equal(reset.status, 200);
+    release();
+    const interrupted = await chat;
+    assert.equal(interrupted.status, 502);
+    assert.equal((await interrupted.json()).error, 'lab_flow_failed');
+    assert.equal(lab.attempts.some(url => url.includes('/as/approve')), false);
+    assert.equal(lab.attempts.some(url => url.includes('/as/token')), false);
+  } finally { release(); await lab.close(); }
+});
+
+test('disconnecting chat cancels its gated tester before approval or token exchange', async () => {
+  let reached;
+  let release;
+  let first = true;
+  const calls = [];
+  const call = new Promise(resolve => { reached = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const lab = await startLab({ onFirstAuthorization: async (id) => {
+    calls.push(id);
+    if (first) { first = false; return; } // the good test case first acquires the pending request used by the full flow
+    if (id !== 'shared-secret') return;
+    reached();
+    await gate;
+  } });
+  try {
+    const controller = new AbortController();
+    const chat = fetch(`${lab.base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Run the teaching-server tester' }), signal: controller.signal }).catch(error => error);
+    await call;
+    controller.abort();
+    const interrupted = await chat;
+    assert.equal(interrupted.name, 'AbortError');
+    release();
+    // Give an incorrectly uncancelled request enough turns to reach the full flow and its approval.
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.equal(calls.includes('shared-secret'), true);
+    assert.equal(lab.attempts.some(url => url.includes('/as/approve')), false);
+    assert.equal(lab.attempts.some(url => url.includes('/as/token')), false);
+  } finally { release(); await lab.close(); }
+});
+
 test('unknown prompts, bad bodies, wrong methods and downstream failure have bounded named recoveries', async () => {
   const lab = await startLab();
   try {

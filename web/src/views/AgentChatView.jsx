@@ -17,7 +17,7 @@ export const STARTERS = [
 // CIMD's lab-specific result presenter surrounds the byte-pinned shared component. The shared panel
 // handles the conversation and busy state; this wrapper owns evidence, Retry, and Start over. An
 // operation is never restarted implicitly: repeated Send, a late response, and mode changes are inert.
-export default function AgentChatView({ resetKey, source }) {
+export default function AgentChatView({ resetKey, source, onObserve }) {
   const [meta, setMeta] = useState(null);
   const [turns, setTurns] = useState([]);
   const [error, setError] = useState(null);
@@ -26,6 +26,8 @@ export default function AgentChatView({ resetKey, source }) {
   const [busy, setBusy] = useState(false);
   const [panelKey, setPanelKey] = useState(0);
   const pending = useRef(null);
+  const abort = useRef(null);
+  useEffect(() => () => { abort.current?.abort(); }, []);
   const generation = useRef(0);
   const viewRef = useRef(null);
   const real = source === 'real';
@@ -38,6 +40,7 @@ export default function AgentChatView({ resetKey, source }) {
 
   useEffect(() => {
     generation.current += 1;
+    abort.current?.abort();
     pending.current = null;
     setPanelKey(key => key + 1);
     setTurns([]);
@@ -57,6 +60,7 @@ export default function AgentChatView({ resetKey, source }) {
 
   const clear = () => {
     generation.current += 1;
+    abort.current?.abort();
     pending.current = null;
     setPanelKey(key => key + 1);
     setTurns([]);
@@ -71,6 +75,7 @@ export default function AgentChatView({ resetKey, source }) {
     // Send. This drops its private failed message as well as the wrapper's recovery state.
     const prompt = lastPrompt;
     generation.current += 1;
+    abort.current?.abort();
     pending.current = null;
     setPanelKey(key => key + 1);
     setTurns([]);
@@ -87,7 +92,8 @@ export default function AgentChatView({ resetKey, source }) {
       setBusy(true);
       setLastPrompt(message);
       setError(null);
-      const result = await api.chat(message, []);
+      abort.current = new AbortController();
+      const result = await api.chat(message, [], abort.current.signal);
       if (id !== generation.current) return null;
       if (!result.ok) {
         setError(result.data?.message || 'The lab did not answer. No action is claimed; retry or use another tab.');
@@ -128,7 +134,7 @@ export default function AgentChatView({ resetKey, source }) {
         <summary>Evidence from this run ({turn.steps.length})</summary>
         <ol>{turn.steps.slice(0, 64).map((step, stepIndex) => <li key={stepIndex}><strong>{visible(step.title ?? '')}</strong> <span className="tag-badge">{visible(step.label ?? '')}</span><p>{visible(step.detail ?? '')}</p></li>)}</ol>
       </details>}
-      {turn.observation?.kind && turn.observation?.runId && <p className="hint">Observability: this chat used the existing <strong>{String(turn.observation.kind)}</strong> run. Open its existing tab to inspect the labelled log evidence; no extra run was created.</p>}
+      {turn.observation?.kind && turn.observation?.runId && <p className="hint">Observability: this chat used the existing <strong>{String(turn.observation.kind)}</strong> endpoint. <button type="button" onClick={() => onObserve(turn.observation)} data-testid="chat-observe">View the record for run {visible(turn.observation.runId)}</button>{turn.observation.kind === 'h2' ? ' in Live (local engine).' : '.'}</p>}
     </section>)}
     <p className="hint">This is a bounded teaching guide, not a general-purpose assistant. Never enter credentials or secrets. Explore the existing tabs for full documents, traces and configuration.</p>
   </div>;

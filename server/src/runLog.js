@@ -66,7 +66,12 @@ export function createRunLog({ now = Date.now, write = () => {} } = {}) {
   // The newest CLOSED run of this kind made in this mode: a record never holds a half-open run, so it never mixes two overlapping runs.
   const latest = (workspaceId, kind, source) => [...(spaces.get(workspaceId)?.values() ?? [])].filter((r) => r.kind === kind && r.source === source && r.endedAt).at(-1) ?? null;
 
-  return { begin, record, end, latest, drop: (workspaceId) => { spaces.delete(workspaceId); } };
+  const byId = (workspaceId, kind, source, runId) => {
+    const run = spaces.get(workspaceId)?.get(runId);
+    return run?.kind === kind && run.source === source && run.endedAt ? run : null;
+  };
+
+  return { begin, record, end, latest, byId, drop: (workspaceId) => { spaces.delete(workspaceId); } };
 }
 
 // ---- Events -> rows ----------------------------------------------------------------------------------------------------------------
