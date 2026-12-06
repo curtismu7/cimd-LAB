@@ -1,9 +1,71 @@
-/* Lab-only controls and evidence around the byte-pinned shared ChatPanel. */
-.agent-chat-view { max-width: 70rem; }
+/* Lab-only controls and the companion around the byte-pinned shared ChatPanel and FloatingDialog. */
+.agent-chat-view { max-width: 70rem; min-width: 0; }
+.agent-chat-surface { min-width: 0; }
+.agent-chat-inline { margin: 0 0 1.25rem; }
+.agent-chat-inline .agent-chat-intro h2 { display: none; }
+.agent-chat-intro > p, .agent-chat-intro section > p { font-size: var(--fs-sm); }
+.agent-chat-intro { margin: 0 0 0.5rem; }
+.agent-chat-intro p { max-width: 65ch; }
+.agent-chat-route-controls { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0 0 0.8rem; }
+.agent-chat-route-controls button, .chat-local-controls button, .chat-local-evidence button { min-height: 32px; }
 .chat-local-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.6rem 0; }
 .chat-local-evidence { margin: 0.7rem 0; overflow-wrap: anywhere; }
 .chat-local-evidence ol { padding-left: 1.5rem; }
 .chat-local-evidence li { margin-bottom: 0.6rem; }
+.agent-chat-window-controls { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.agent-chat-window-controls p { margin: 0; }
+.chat-agent__form[hidden] { display: none; }
+.agent-chat-floating .fd-body { overflow-y: auto; }
+.agent-chat-floating-host, .agent-chat-floating-host .agent-chat-surface { min-height: 0; }
+.agent-chat-floating-host .chat-agent__log { max-height: 32rem; }
+.agent-chat-floating .fd-title, .agent-chat-dock-head { font-family: var(--font-mono); }
+.agent-chat-dock {
+  position: sticky;
+  top: 12px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: min(780px, calc(100vh - 24px));
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px var(--shadow-ink);
+  overflow: hidden;
+}
+.agent-chat-dock-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.agent-chat-drag { flex: 1; display: flex; gap: 0.6rem; min-width: 0; align-items: center; min-height: 36px; padding: 0 0.45rem; cursor: grab; user-select: none; border-radius: 5px; }
+.agent-chat-drag:active { cursor: grabbing; }
+.agent-chat-drag:hover { background: var(--surface); }
+.agent-chat-grip { color: var(--muted); font-size: 1.1rem; }
+.agent-chat-drag-hint { margin-left: auto; font-size: var(--fs-xs); color: var(--muted); font-weight: 400; }
+.agent-chat-dock-actions { display: flex; gap: 0.25rem; }
+.agent-chat-icon { position: relative; z-index: 2; min-width: 36px; min-height: 36px; padding: 0 0.55rem; font-size: 1.25rem; line-height: 1; }
+.agent-chat-dock .agent-chat-surface { flex: 1; overflow-y: auto; padding: 0.8rem; }
+.agent-chat-dock .chat-agent__log { max-height: none; }
+.agent-chat-view .chat-agent > .chat-agent__form[hidden] { display: none; }
+.agent-chat-resize { position: absolute; top: 0; bottom: 0; left: -3px; width: 7px; cursor: ew-resize; z-index: 2; }
+.agent-chat-resize::after { content: ''; position: absolute; inset: 0 3px; background: var(--accent); opacity: 0; }
+.agent-chat-resize:hover::after, .agent-chat-resize:focus-visible::after { opacity: 1; }
+.agent-chat-resize:focus-visible { outline: none; }
+.agent-chat-inline-host, .app-workspace-companion { display: contents; }
+.agent-chat-popup { margin: 0; padding: 0.8rem; background: var(--bg); color: var(--text); }
+.agent-chat-popup .agent-chat-window-controls { margin-bottom: 0.8rem; }
+.agent-chat-dock[hidden], .agent-chat-inline[hidden], .agent-chat-dock-host[hidden], .agent-chat-surface[hidden], .app-workspace-companion[hidden] { display: none; }
+@media (min-width: 900px) {
+  .app-workspace { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: start; }
+  .app-workspace > main { grid-column: 1; min-width: 0; }
+  .agent-chat-dock, .agent-chat-dock-host, .app-workspace-companion { grid-column: 2; }
+  .agent-chat-inline { grid-column: 1 / -1; }
+}
+@media (max-width: 899px) {
+  .agent-chat-inline { margin-top: 0.5rem; }
+  .agent-chat-route-controls { display: grid; grid-template-columns: 1fr; }
+  .agent-chat-route-controls button { width: 100%; }
+  .app-workspace { display: block; }
+}
 
 /* App layout only. Colours, fonts, controls and the dark theme come from standalone-ui.css (loaded first). Tokens only here:
    no colour literals, no dark-mode media queries, no forced priority, breakpoints 600px and 900px only. */

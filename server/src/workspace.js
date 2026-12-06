@@ -74,8 +74,7 @@ export function createWorkspaces({ hosted, local = 'default', max = MAX_WORKSPAC
     }
     const grant = req.headers['x-cimd-internal'];
     if (typeof grant === 'string' && isLoopbackAddress(req.socket.remoteAddress) && internal.has(grant)) {
-      ({ workspaceId: req.workspaceId, runId: req.runId } = internal.get(grant));
-      req.chatOperation = internal.get(grant).operation;
+      ({ workspaceId: req.workspaceId, runId: req.runId, operation: req.chatOperation } = internal.get(grant));
       return next();
     }
     if (!hosted) { req.workspaceId = localId; return next(); }

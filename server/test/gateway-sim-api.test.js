@@ -155,15 +155,41 @@ test('wrong method on a known route is a 405 with Allow; an unknown path under i
 });
 
 test('same-origin writes only: a cross-origin POST is refused 403; the Host header is checked', async () => {
-  const lab = await startLab();
+  const lab = await startLab({ env: { LAB_ALLOWED_HOSTS: 'local.ping-devops.com' } });
   try {
     const cross = await post(lab.base, '/api/gateway-sim/evaluate', GOOD, { origin: 'https://evil.example' });
     assert.equal(cross.status, 403);
-    const same = await post(lab.base, '/api/gateway-sim/evaluate', GOOD, { origin: lab.base });
+    const same = await post(lab.base, '/api/gateway-sim/evaluate', GOOD, { origin: lab.base, host: `127.0.0.1:${lab.port}` });
     assert.equal(same.status, 200);
     assert.equal((await rawGet(lab.port, '/api/gateway-sim/info', 'evil.example')).status, 403);
     assert.equal((await rawGet(lab.port, '/api/gateway-sim/info', `127.0.0.1:${lab.port}`)).status, 200);
     assert.equal((await rawGet(lab.port, '/api/gateway-sim/mock', `localhost:${lab.port}`)).status, 200);
+    const tlsFront = await post(lab.base, '/api/validate', { document: '{}' }, { origin: 'https://127.0.0.1:5251' });
+    assert.equal(tlsFront.status, 200, 'the configured local TLS front keeps the loopback Host but has a different HTTPS origin');
+    const localNameTlsFront = await new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: lab.port, method: 'POST', path: '/api/validate', headers: { host: 'localhost', origin: 'https://localhost:5251', 'content-type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve({ status: res.statusCode })); });
+      req.on('error', reject); req.end('{"document":"{}"}');
+    });
+    assert.equal(localNameTlsFront.status, 200);
+    const wrongFrontHost = await post(lab.base, '/api/validate', { document: '{}' }, { origin: 'https://localhost:5251' });
+    assert.equal(wrongFrontHost.status, 200, 'nginx preserves the browser origin but replaces Host with its own loopback upstream');
+    const namedNginxTlsFront = await post(lab.base, '/api/validate', { document: '{}' }, { origin: 'https://local.ping-devops.com:5251', host: `127.0.0.1:${lab.port}`, 'sec-fetch-site': 'same-origin' });
+    assert.equal(namedNginxTlsFront.status, 200, 'the explicitly named local HTTPS origin works through the committed nginx Host policy');
+    const unlistedNginxTlsFront = await post(lab.base, '/api/validate', { document: '{}' }, { origin: 'https://unlisted.example:5251' });
+    assert.equal(unlistedNginxTlsFront.status, 403, 'a loopback upstream does not make an unlisted browser origin same-origin');
+    const wrongTlsFrontPort = await post(lab.base, '/api/validate', { document: '{}' }, { origin: 'https://local.ping-devops.com:5252' });
+    assert.equal(wrongTlsFrontPort.status, 403, 'a loopback upstream does not trust another browser TLS port');
+    const publicNginxTlsFront = await post(lab.base, '/api/validate', { document: '{}' }, { origin: 'https://public.example', host: 'local.ping-devops.com' });
+    assert.equal(publicNginxTlsFront.status, 403, 'a portless origin still cannot spoof the named proxy host');
+    const localTlsName = await new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: lab.port, method: 'POST', path: '/api/validate', headers: { host: 'local.ping-devops.com', origin: 'https://local.ping-devops.com:5251', 'content-type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve({ status: res.statusCode })); });
+      req.on('error', reject); req.end('{"document":"{}"}');
+    });
+    assert.equal(localTlsName.status, 200, 'the documented local HTTPS name works when it is explicitly allowed');
+    const spoofedTlsName = await post(lab.base, '/api/validate', { document: '{}' }, { origin: 'https://evil.example:5251' });
+    assert.equal(spoofedTlsName.status, 403, 'arbitrary HTTPS origins do not become trusted on the TLS port');
+    const spoofedPath = await post(lab.base, '/api/validate', { document: '{}' }, { origin: 'https://127.0.0.1:5251@evil.example' });
+    assert.equal(spoofedPath.status, 403);
   } finally { await lab.close(); }
 });
 

@@ -67,8 +67,9 @@ function assertConfigured(base) {
 }
 
 // Every request to PingFederate carries a W3C traceparent (rule 14); the same value is returned to the page.
-async function get(url, fetchImpl, tp) {
-  return fetchImpl(url, { redirect: 'manual', headers: { Accept: 'application/json, text/html;q=0.5', traceparent: tp }, signal: AbortSignal.timeout(8000) });
+async function get(url, fetchImpl, tp, signal = null) {
+  const timeout = AbortSignal.timeout(8000);
+  return fetchImpl(url, { redirect: 'manual', headers: { Accept: 'application/json, text/html;q=0.5', traceparent: tp }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 }
 
 const excerpt = (text) => String(text).replace(/\s+/g, ' ').slice(0, 300);
@@ -115,14 +116,15 @@ export function buildAuthorizeUrl({ base, clientId, redirectUri, state = crypto.
 
 // Ask PingFederate to start an authorization for `clientId` and report its verdict, without a browser.
 // PingFederate moves on to sign-in (a redirect or a login page) when it accepted the client, and answers 400 when it did not.
-export async function probePf({ base, clientId, redirectUri, fetchImpl = fetch }) {
+export async function probePf({ base, clientId, redirectUri, fetchImpl = fetch, signal = null }) {
   if (typeof clientId !== 'string' || !/^https:\/\//.test(clientId)) throw new PfRefused('client_id must be an https URL');
   if (typeof redirectUri !== 'string' || !/^https?:\/\//.test(redirectUri)) throw new PfRefused('redirect_uri must be a URL');
   const built = buildAuthorizeUrl({ base, clientId, redirectUri });
   const tp = traceparent();
   let response;
-  try { response = await get(built.url, fetchImpl, tp); } catch { return { reachable: false, request: built.url, traceparent: tp, verdict: 'unreachable' }; }
+  try { response = await get(built.url, fetchImpl, tp, signal); } catch { return { reachable: false, request: built.url, traceparent: tp, verdict: 'unreachable' }; }
   const text = await readCapped(response).then((body) => body.text).catch(() => '');
+  if (signal?.aborted) return { reachable: false, request: built.url, traceparent: tp, verdict: 'unreachable' };
   const location = response.headers.get('location');
   let verdict;
   let authError = null;

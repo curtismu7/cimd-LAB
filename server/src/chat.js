@@ -5,10 +5,12 @@ import { maskDeep } from './mask.js';
 // A bounded guide to this lab, not an LLM. No visitor-provided URL or tool input is accepted: executable actions
 // use the same fixed local defaults as the existing tester and simulation tabs. Unknown prose is never a command.
 export const EXAMPLES = Object.freeze([
-  'What is CIMD?',
-  'Compare CIMD with dynamic client registration',
+  'PingFederate setup and workflow',
   'Run the teaching-server tester',
   'Simulate CIMD gateway registration',
+  'Run a PingFederate CIMD probe',
+  'What is CIMD?',
+  'Compare CIMD with dynamic client registration',
 ]);
 
 export const MAX_PROMPT = 2000;
@@ -20,6 +22,8 @@ export function routeChatPrompt(prompt) {
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT) throw new ChatRefused('bad_message', 'Choose an example or enter a CIMD question of at most 2,000 characters.');
   const text = prompt.trim().toLowerCase();
   if (/password|passcode|client[ _-]?secret|private[ _-]?key|bearer\s+[a-z0-9._~-]{8}/.test(text)) throw new ChatRefused('credentials_refused', 'Never paste a password, client secret, private key or bearer token into this guide. Choose a CIMD example or use the lab’s own sign-in dialog.');
+  if (/\b(pingfederate|\bpf\b)\b.*\b(run|start|probe|test|submit)\b|\b(run|start|probe|test|submit)\b.*\b(pingfederate|\bpf\b)\b/.test(text)) return 'pf-probe';
+  if (/\b(pingfederate|\bpf\b)\b/.test(text)) return 'pf-guide';
   if (/(teaching.server|authorization server).*(test|probe)|(test|probe).*(teaching.server|authorization server)|run the tester|lab as server/.test(text)) return 'tester';
   if (/(gateway|mcp).*(simulat|register)|(simulat|register).*(gateway|mcp)/.test(text)) return 'gateway';
   if (/compare|versus|\bvs\b|difference|dynamic registration|\bdcr\b/.test(text)) return 'compare';
@@ -31,7 +35,8 @@ export function guidance() {
   return {
     kind: 'guidance',
     label: 'Local guide · no tool called',
-    text: 'I can explain CIMD or DCR, run the lab’s loopback teaching-server tester, or simulate gateway registration. I am a scripted local guide, not an LLM; unsupported requests are not executed.',
+    text: 'Work through PingFederate as server, run the lab-as-server tester, or simulate the gateway example. PingFederate actions require your confirmation and report its response; this is a scripted lab guide, not an LLM or a Ping MCP connection.',
+    destination: 'pf',
     examples: [...EXAMPLES],
   };
 }
@@ -49,6 +54,23 @@ export function explain(kind, source) {
       : 'Required document practices include HTTPS, matching client_id, registered callbacks and no published shared secret. Authorization server support must be measured separately.',
     source: compare ? 'RFC 7591; CIMD Internet-Draft. The full comparison is on Learn.' : 'CIMD Internet-Draft. See Learn for limits and security considerations.',
     mode: source,
+  };
+}
+
+export function pfChatResult(result, { source, runId = null } = {}) {
+  const allowed = ['accepted', 'rejected', 'client-accepted-sign-in-failed', 'unclear', 'unreachable'];
+  if (!allowed.includes(result?.verdict)) return { kind: 'error', label: 'PingFederate', text: 'PingFederate did not return a classifiable result. No CIMD acceptance is claimed; open its tab or retry.' };
+  const descriptions = {
+    accepted: 'PingFederate accepted the client and moved to sign-in. This probe is not a completed sign-in or token exchange.',
+    rejected: 'PingFederate rejected the client with HTTP 400. Check that its CIMD policy lists the public client.dev document.',
+    'client-accepted-sign-in-failed': 'PingFederate accepted the client; its sign-in then returned an error. This is not a successful OAuth flow.',
+    unreachable: 'PingFederate did not answer. No CIMD outcome is claimed; check PF_BASE_URL and connectivity.',
+    unclear: 'PingFederate replied, but this lab cannot classify the response. No CIMD success is claimed; inspect the response on its tab.',
+  };
+  return {
+    kind: 'pf-probe', source, runId, observationKind: 'probe',
+    text: `${descriptions[result.verdict]} The fixed public client.dev preset was used.`,
+    steps: [{ title: 'PingFederate authorize probe', label: 'Response from PingFederate', detail: `${result.verdict}${result.status ? ` · HTTP ${result.status}` : ''}. Starts from an authorize request with S256 PKCE; no browser sign-in follows it.` }],
   };
 }
 
@@ -92,6 +114,7 @@ export async function createChatResponse(prompt, { source, tester, evaluator } =
   const kind = routeChatPrompt(prompt);
   if (kind === 'guidance') return guidance();
   if (kind === 'explain' || kind === 'compare') return explain(kind, source);
+  if (kind === 'pf-guide') return { kind: 'pf-guide', label: 'PingFederate workflow · local guide', text: 'Use PingFederate as server to check discovery, choose a preset and confirm an authorize probe. Its verdict describes that response—not a completed sign-in or OAuth token exchange. The companion probe uses the fixed public client.dev preset; a different preset requires the tab’s own selection and confirmation.', destination: 'pf', source, steps: [{ title: 'Choose the next workflow', label: 'local guide', detail: 'Check discovery, validate a document, choose a preset and confirm a probe, run conformance, or use the header’s Real sign-in. Each is controlled on the PingFederate as server tab or its own sign-in dialog.' }], mode: source };
   if (kind === 'tester') {
     try {
       if (tester) return await runChatAction({ source, tester });
