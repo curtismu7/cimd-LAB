@@ -18,7 +18,7 @@ async function call(method, path, body, signal) {
 export const api = {
   config: () => call('GET', '/api/config'),
   chatMeta: () => call('GET', '/api/chat/meta'),
-  chat: (message, history, signal) => call('POST', '/api/chat', { message, history }, signal),
+  chat: (message, history, signal, localGuide = false) => call('POST', '/api/chat', { message, history, ...(localGuide ? { localGuide: true } : {}) }, signal),
   info: () => call('GET', '/api/info'),
   setMode: (source) => call('POST', '/api/mode', { source }),
   realAuthConfig: () => call('GET', '/api/auth/real/config'),

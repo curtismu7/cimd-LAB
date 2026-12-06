@@ -20,7 +20,7 @@ import { shelfInfo } from './shelfLink.js';
 import { RunObsError } from './runObservability.js';
 import { storyResponse } from './storyRoute.js';
 import { createRunLog, buildRunRecord, probeEvent, KINDS, OFFERED, NO_RUN } from './runLog.js';
-import { EXAMPLES, MAX_PROMPT, routeChatPrompt, createChatResponse, ChatRefused, gatewayChatResult } from './chat.js';
+import { EXAMPLES, MAX_PROMPT, routeChatPrompt, createChatResponse, ChatRefused, gatewayChatResult, pfChatResult } from './chat.js';
 
 const DEMO = { id: 'cimd-lab', name: 'CIMD Lab', version: '0.1.0' };
 const MAX_PASTED_BYTES = 16 * 1024;
@@ -93,12 +93,33 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
   // Local domain names (family standard): LAB_ALLOWED_HOSTS adds hosts the lab answers to besides loopback.
   const localExtra = String(env.LAB_ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
   const publicHost = hosted ? (env.PUBLIC_HOST || '') : '';
-  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+  const localHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+  const allowedHosts = new Set(localHosts);
+  for (const host of ['127.0.0.1', 'localhost', '[::1]']) allowedHosts.add(host);
   if (publicHost) allowedHosts.add(publicHost);
   for (const h of localExtra) allowedHosts.add(h);
   // The lab calls itself (tester, fixtures) over loopback; the public origin is only an extra same-origin for browser writes.
   const origin = `http://127.0.0.1:${port}`;
+  // nginx-local-tls.conf forwards to this loopback Host from its exact HTTPS front on 5251. The ordinary
+  // same-origin check still applies everywhere else: hosted HTTP on the public hostname is not accepted.
+  const hostOf = (host) => { try { return new URL(`http://${host}`).hostname; } catch { return null; } };
   const publicOrigin = publicHost ? `https://${publicHost}` : null;
+  // Exact-origin comparison: the configured public front, this app's own HTTP URL (including a portless
+  // forwarded Host), or the documented local loopback TLS front. Never infer arbitrary schemes or ports.
+  // nginx-local-tls.conf deliberately uses its loopback upstream as Host; allow that front only for these
+  // exact local origins (named origins also need LAB_ALLOWED_HOSTS), never arbitrary HTTPS hosts or ports.
+  const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
+  const sameOrigin = (value, valueHost) => {
+    if (value === publicOrigin) return hostOf(valueHost) === hostOf(publicOrigin);
+    let browser;
+    try { browser = new URL(value); } catch { return false; }
+    if (browser.origin !== value || browser.username || browser.password) return false;
+    const upstream = hostOf(valueHost);
+    if (!upstream || (upstream !== browser.hostname && !loopbackHosts.has(upstream))) return false;
+    if (!hosted && browser.protocol === 'https:' && browser.port === '5251' && (loopbackHosts.has(browser.hostname) || localExtra.includes(browser.hostname))) return true;
+    if (hosted) return false;
+    return browser.protocol === 'http:' && browser.origin === `http://${valueHost}` && allowedHosts.has(valueHost);
+  };
   const limit = createRateLimiter({ now, hosted });
   // Optional: ALLOWED_CLIENT_HOSTS="a.example,b.example" limits which client_id hosts the teaching server will fetch from.
   const allowList = String(env.ALLOWED_CLIENT_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
@@ -154,7 +175,7 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
     const xfp = String(req.headers['x-forwarded-proto'] || 'https').trim().toLowerCase();
     const proxied = sent && localExtra.includes(String(req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase()) && xfh !== ''
       && (xfp === 'https' || xfp === 'http') && sent === `${xfp}://${xfh}` && String(req.headers['sec-fetch-site'] || '').toLowerCase() !== 'cross-site';
-    if (sent && sent !== origin && sent !== `http://localhost:${port}` && sent !== publicOrigin && !proxied) return res.status(403).json({ error: 'cross-origin write refused' });
+    if (sent && sent !== publicOrigin && !sameOrigin(sent, req.headers.host) && !proxied) return res.status(403).json({ error: 'cross-origin write refused', message: 'The browser write did not come from this lab’s own web address. Reload the page from its local URL or trusted ingress, then retry.' });
     next();
   });
 
@@ -315,33 +336,41 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
     const onClose = () => { if (!res.writableEnded) delegation.controller.abort(); };
     res.on('close', onClose);
     try {
-    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).some(k => !['message', 'history'].includes(k)) || !Array.isArray(req.body.history ?? []) || (req.body.history ?? []).length > 40 || JSON.stringify(req.body.history ?? []).length > 12000) return res.status(400).json({ error: 'bad_message', message: 'Start over and send one question of at most 2,000 characters.' });
-    if (source === 'real') return res.status(503).json({ error: 'agent_not_configured', message: 'The optional real chat agent is not configured. To enable it separately, set CIMD_ANTHROPIC_API_KEY in CIMD Lab’s own .env, then restart; no key exists now. Mock chat works without it; use the existing PingFederate as server tab for Real sign-in.' });
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).some(k => !['message', 'history', 'localGuide'].includes(k)) || (Object.hasOwn(req.body, 'localGuide') && req.body.localGuide !== true) || !Array.isArray(req.body.history ?? []) || (req.body.history ?? []).length > 40 || JSON.stringify(req.body.history ?? []).length > 12000) return res.status(400).json({ error: 'bad_message', message: 'Start over and send one question of at most 2,000 characters.' });
+    // Real sign-in does not disable the lab's explicit local guide. Only its button supplies this opt-in;
+    // there is still no agent credential, model, real gateway, or fabricated sign-in behind it.
+    if (source === 'real' && req.body.localGuide !== true) return res.status(503).json({ error: 'agent_not_configured', destination: 'pf', message: 'The optional real chat agent is not configured. To enable it separately, set CIMD_ANTHROPIC_API_KEY in CIMD Lab’s own .env, then restart; no key exists now. Choose the local lab guide or use the PingFederate as server tab for Real sign-in.' });
     let kind;
     try { kind = routeChatPrompt(req.body.message); } catch (error) { if (!(error instanceof ChatRefused)) return res.status(500).json({ error: 'server_error', message: 'The guide could not read this request. Start over and try an example.' }); return res.status(400).json({ error: error.code, message: error.message }); }
-    if (kind === 'gateway' || kind === 'tester') {
-      const url = kind === 'tester' ? '/api/tester/run' : '/api/gateway-sim/evaluate';
+    if (kind === 'gateway' || kind === 'tester' || kind === 'pf-probe') {
+      const url = kind === 'tester' ? '/api/tester/run' : kind === 'gateway' ? '/api/gateway-sim/evaluate' : '/api/pf/probe';
 
       let response;
       try {
         const remote = publicOrigin ? new URL(publicOrigin) : new URL(origin);
         const internal = { host: remote.host, 'x-forwarded-host': remote.host, ...(publicOrigin ? { 'x-forwarded-proto': 'https' } : {}) };
         // Loopback binding only: never proxy through the container's inbound listen address or a visitor host.
-        const upstream = await selfFetchImpl(`${origin}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cimd-chat-workspace': delegation.token, ...internal }, ...(kind === 'gateway' ? { body: JSON.stringify({ ...SIM_DEFAULTS, allowlist: [...SIM_DEFAULTS.allowlist] }) } : {}), signal: AbortSignal.any([delegation.signal, AbortSignal.timeout(20000)]) });
+        const upstream = await selfFetchImpl(`${origin}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cimd-chat-workspace': delegation.token, ...internal }, ...(kind === 'gateway' ? { body: JSON.stringify({ ...SIM_DEFAULTS, allowlist: [...SIM_DEFAULTS.allowlist] }) } : kind === 'pf-probe' ? { body: JSON.stringify({ confirm: true, preset: 'client.dev' }) } : {}), signal: AbortSignal.any([delegation.signal, AbortSignal.timeout(20000)]) });
         const text = await upstream.text();
         if (!upstream.headers.get('content-type')?.includes('application/json') || text.length > 160000) return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab returned an invalid response. Nothing is claimed; open its existing tab or retry.' });
-        response = { status: upstream.status, headers: { 'x-run-id': upstream.headers.get('x-run-id') }, body: JSON.parse(text) };
-      } catch { return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab’s local endpoint did not answer. Nothing was run; retry when the lab is healthy.' }); }
-      if (response.status < 200 || response.status >= 400) return res.status(502).json({ error: 'lab_flow_failed', message: `The ${kind === 'tester' ? 'teaching-server tester' : 'local gateway simulation'} could not complete. Open its existing tab for the full error, then retry.` });
+        try { response = { status: upstream.status, headers: { 'x-run-id': upstream.headers.get('x-run-id') }, body: JSON.parse(text) }; } catch { return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab returned invalid JSON. Nothing is claimed; open its existing tab or retry.' }); }
+      } catch { return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab’s local endpoint did not return a completed result. The request may have started. Check its run record before retrying.', destination: kind === 'pf-probe' ? 'pf' : kind === 'gateway' ? 'h2' : 'lab' }); }
+      if (response.status < 200 || response.status >= 400) {
+        // Once the nested route reacts to cancellation, its transport may have started. Never call that "not started".
+        const prefix = kind === 'pf-probe' ? 'The PingFederate probe did not return a completed result. The request may have started. Check its run record before retrying' : `The ${kind === 'tester' ? 'teaching-server tester' : 'local gateway simulation'} could not complete`;
+        const detail = typeof response.body?.detail === 'string' ? ` ${response.body.detail}` : '';
+        return res.status(502).json({ error: 'lab_flow_failed', message: `${prefix}.${detail} Open its existing tab or retry.`, destination: kind === 'pf-probe' ? 'pf' : kind === 'gateway' ? 'h2' : 'lab' });
+      }
       const answer = kind === 'tester'
         ? await createChatResponse(req.body.message, { source, tester: async () => ({ ok: true, data: response.body, runId: response.headers['x-run-id'] }) })
-        : gatewayChatResult(response.body, { source, runId: response.headers['x-run-id'] });
+        : kind === 'gateway' ? gatewayChatResult(response.body, { source, runId: response.headers['x-run-id'] })
+          : pfChatResult(response.body, { source, runId: response.headers['x-run-id'] });
       if (answer.kind === 'error') return res.status(502).json({ error: 'lab_flow_failed', message: answer.text });
-      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: answer.kind !== 'error' && (answer.summary?.outcome !== 'refused'), headline: answer.label, detail: kind === 'tester' && answer.summary ? `${answer.summary.passed} of ${answer.summary.total} matched` : answer.summary ? `${answer.summary.outcome}${answer.summary.via ? ` via ${answer.summary.via}` : ''}` : null }, steps: answer.steps ?? [], observation: { kind: answer.observationKind, runId: answer.runId } });
+      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: kind !== 'pf-probe' && (answer.summary?.outcome !== 'refused'), headline: kind === 'pf-probe' ? 'PingFederate · response received' : answer.label, detail: kind === 'pf-probe' ? response.body.verdict : kind === 'tester' && answer.summary ? `${answer.summary.passed} of ${answer.summary.total} matched` : answer.summary ? `${answer.summary.outcome}${answer.summary.via ? ` via ${answer.summary.via}` : ''}` : null }, steps: answer.steps ?? [], observation: answer.observationKind && answer.runId ? { kind: answer.observationKind, runId: answer.runId } : null });
     }
     try {
       const answer = await createChatResponse(req.body.message, { source });
-      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: true, headline: answer.label, detail: answer.source ?? answer.detail }, steps: answer.examples?.map(text => ({ title: 'Try this prompt', label: 'local guide', detail: text })) ?? [] });
+      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: true, headline: answer.label, detail: answer.source ?? answer.detail }, steps: answer.steps ?? answer.examples?.map(text => ({ title: 'Try this prompt', label: 'local guide', detail: text })) ?? [], destination: answer.destination ?? null });
     } catch { return res.status(500).json({ error: 'server_error', message: 'The local guide failed. Choose an example or Start over.' }); }
     } finally { res.off('close', onClose); delegation.revoke(); }
   });
@@ -373,7 +402,9 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
 
   // Direction 2 tester: probe the lab's own authorization server.
   app.post('/api/tester/run', limit('tester'), async (req, res) => {
-    const operation = req.chatOperation ?? workspaces.delegateChat(req.workspaceId);
+    const delegated = Boolean(req.chatOperation);
+    if (!delegated) req.chatOperation = workspaces.delegateChat(req.workspaceId);
+    const operation = req.chatOperation;
     const onClose = () => { if (!res.writableEnded) operation.controller.abort(); };
     res.on('close', onClose);
     // The tester calls /as over loopback without a cookie, so it presents a one-run token that maps to this caller's workspace.
@@ -387,7 +418,7 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
       res.status(500).json({ error: 'tester_failed' });
     } finally {
       res.off('close', onClose);
-      if (!req.chatOperation) operation.revoke();
+      if (!delegated) operation.revoke();
       run?.revoke();
       if (obsRun && workspaces.isCurrent(req)) runs.end(req.workspaceId, obsRun.id);
     }
@@ -406,9 +437,19 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
   });
 
   app.post('/api/pf/probe', limit('pf-probe'), express.json({ limit: '4kb' }), async (req, res) => {
+    const delegated = Boolean(req.chatOperation);
+    if (!delegated) req.chatOperation = workspaces.delegateChat(req.workspaceId);
+    const operation = req.chatOperation;
+    const abort = () => operation.controller.abort();
+    const onClose = () => { if (!res.writableEnded) abort(); };
+    // An aborted loopback fetch may close its request before Express finishes the response. Listen to both sides;
+    // Reset additionally reaches this same operation through the workspace generation.
+    req.once('aborted', abort);
+    req.socket.once('close', onClose);
+    res.on('close', onClose);
     const pf = pfSettings(env);
-    if (!pf.base) return notConfigured(res);
     try {
+      if (!pf.base) return notConfigured(res);
       if (req.body?.confirm !== true) return res.status(400).json({ error: 'confirm_required' });
       const preset = req.body.preset;
       let clientId;
@@ -423,14 +464,21 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
         if (!pf.ownClientId || !pf.ownRedirectUri) return res.status(409).json({ error: 'own_client_not_configured', detail: 'Set CIMD_CLIENT_ID_URL and CIMD_REDIRECT_URI to a public https address PingFederate can reach' });
         ({ ownClientId: clientId, ownRedirectUri: redirectUri } = pf);
       } else return res.status(400).json({ error: 'unknown_preset' });
-      const result = await probePf({ base: pf.base, clientId, redirectUri, fetchImpl });
-      // The run begins with its first event: a probe that never reached PingFederate (refused before the request) leaves the previous record alone.
+      const result = await probePf({ base: pf.base, clientId, redirectUri, fetchImpl, signal: operation.signal });
+      // The run begins with its first event: a probe that never reached PingFederate (refused before the request)
+      // or was canceled leaves the previous record alone. Reset cannot be undone by a late response.
+      if (!workspaces.isCurrent(req)) return res.status(500).json({ error: 'pf_probe_failed' });
       const run = beginRun(req, res, 'probe');
       runs.record(req.workspaceId, run.id, probeEvent(clientId, result));
-      runs.end(req.workspaceId, run.id);
+      if (workspaces.isCurrent(req)) runs.end(req.workspaceId, run.id);
       res.set('Cache-Control', 'no-store').json(result);
     } catch (error) {
       res.status(error instanceof PfRefused ? 400 : 500).json({ error: error instanceof PfRefused ? error.message : 'pf_probe_failed' });
+    } finally {
+      req.off('aborted', abort);
+      req.socket.off('close', onClose);
+      res.off('close', onClose);
+      if (!delegated) operation.revoke();
     }
   });
 

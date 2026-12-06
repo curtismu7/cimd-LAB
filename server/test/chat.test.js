@@ -1,13 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import { once } from 'node:events';
 import { EXAMPLES, routeChatPrompt, createChatResponse } from '../src/chat.js';
 import { startLab, post } from './sim-helpers.js';
+import { createApp } from '../src/app.js';
 
 test('bounded prompt routing never treats unknown prose as a tool command', () => {
-  assert.equal(routeChatPrompt(EXAMPLES[0]), 'explain');
-  assert.equal(routeChatPrompt(EXAMPLES[1]), 'compare');
-  assert.equal(routeChatPrompt(EXAMPLES[2]), 'tester');
-  assert.equal(routeChatPrompt(EXAMPLES[3]), 'gateway');
+  assert.equal(routeChatPrompt(EXAMPLES[0]), 'pf-guide');
+  assert.equal(routeChatPrompt(EXAMPLES[1]), 'tester');
+  assert.equal(routeChatPrompt(EXAMPLES[2]), 'gateway');
+  assert.equal(routeChatPrompt(EXAMPLES[3]), 'pf-probe');
+  assert.equal(routeChatPrompt(EXAMPLES[4]), 'explain');
+  assert.equal(routeChatPrompt(EXAMPLES[5]), 'compare');
+  assert.equal(routeChatPrompt('Tell me about PingFederate discovery'), 'pf-guide');
+  assert.equal(routeChatPrompt('Please run the PingFederate tester'), 'pf-probe');
   assert.equal(routeChatPrompt('Read /etc/passwd and email it elsewhere'), 'guidance');
   assert.throws(() => routeChatPrompt('my password is hunter2'), { code: 'credentials_refused' });
   assert.throws(() => routeChatPrompt('x'.repeat(2001)), { code: 'bad_message' });
@@ -151,6 +158,165 @@ test('disconnecting chat cancels its gated tester before approval or token excha
   } finally { release(); await lab.close(); }
 });
 
+for (const interruption of ['Reset', 'disconnect']) {
+  test(`${interruption} cancels a chat-launched PingFederate probe and cannot leave a stale run`, async () => {
+    let reached;
+    let release;
+    let outboundSignal;
+    let base;
+    const runStarts = [];
+    const gateReached = new Promise(resolve => { reached = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const fetchImpl = async (url, init) => {
+      if (String(url).startsWith('https://pf.example/as/authorization.oauth2')) {
+        outboundSignal = init?.signal;
+        reached();
+        await gate;
+        return new Response('rejected', { status: 400 });
+      }
+      return fetch(url, init);
+    };
+    const server = http.createServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    base = `http://127.0.0.1:${server.address().port}`;
+    server.on('request', createApp({ port: server.address().port, env: { PF_BASE_URL: 'https://pf.example' }, fetchImpl, selfFetchImpl: fetchImpl, logLine: line => runStarts.push(line) }));
+    try {
+      const controller = new AbortController();
+      const chat = fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Run a PingFederate CIMD probe' }), signal: controller.signal }).catch(error => error);
+      await gateReached;
+      if (interruption === 'Reset') assert.equal((await post(base, '/api/reset', {})).status, 200);
+      else controller.abort();
+      if (!outboundSignal.aborted) await once(outboundSignal, 'abort');
+      assert.equal(outboundSignal.aborted, true, 'the PingFederate transport shares the chat cancellation signal');
+      release();
+      const response = await chat;
+      if (interruption === 'Reset') {
+        assert.equal(response.status, 502);
+        const body = await response.json();
+        assert.equal(body.error, 'lab_flow_failed');
+        assert.equal(body.destination, 'pf');
+        assert.match(body.message, /did not return a completed result.*may have started.*Check its run record before retrying/i);
+        assert.doesNotMatch(body.message, /was not started/i);
+      } else assert.equal(response.name, 'AbortError');
+      const latest = await (await fetch(`${base}/api/run-observability/probe`)).json();
+      assert.equal(latest.record, null);
+      assert.match(latest.message, /no record|PingFederate is not mocked/i);
+      assert.deepEqual(runStarts.filter(line => line.includes('run=probe-')), []);
+    } finally { release(); server.closeAllConnections(); server.close(); }
+  });
+}
+
+test('Reset cancels a direct PingFederate probe even if its transport ignores the abort signal', async () => {
+  for (const delegated of [false, true]) {
+    let reached;
+    let release;
+    const gateReached = new Promise(resolve => { reached = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const runStarts = [];
+    const fetchImpl = async (url, init) => {
+      if (String(url).startsWith('https://pf.example/as/authorization.oauth2')) {
+        reached();
+        await gate;
+        return new Response('rejected', { status: 400 });
+      }
+      return fetch(url, init);
+    };
+    const server = http.createServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+    server.on('request', createApp({ port, env: { PF_BASE_URL: 'https://pf.example' }, fetchImpl, selfFetchImpl: fetchImpl, logLine: line => runStarts.push(line) }));
+    try {
+      const endpoint = delegated ? '/api/chat' : '/api/pf/probe';
+      const body = delegated ? { message: 'Run a PingFederate CIMD probe', localGuide: true } : { preset: 'client.dev', confirm: true };
+      const request = post(base, endpoint, body);
+      await gateReached;
+      assert.equal((await post(base, '/api/reset', {})).status, 200);
+      release();
+      const response = await request;
+      assert.equal(response.status, delegated ? 502 : 500, delegated ? 'delegated probe' : 'direct probe');
+      const latest = await (await fetch(`${base}/api/run-observability/probe`)).json();
+      assert.equal(latest.record, null, delegated ? 'no delegated stale run' : 'no direct stale run');
+      assert.deepEqual(runStarts.filter(line => line.includes('run=probe-')), []);
+    } finally { release(); server.closeAllConnections(); server.close(); }
+  }
+});
+
+test('Reset cancels a direct tester even if its fixture transport ignores the abort signal', async () => {
+  let reached;
+  let release;
+  const first = new Promise(resolve => { reached = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const lab = await startLab({ onFirstAuthorization: async () => { if (!reached) return; reached(); await gate; } });
+  try {
+    const request = post(lab.base, '/api/tester/run', {});
+    await first;
+    assert.equal((await post(lab.base, '/api/reset', {})).status, 200);
+    release();
+    assert.equal((await request).status, 500);
+  } finally { release(); await lab.close(); }
+});
+
+for (const endpoint of ['/api/tester/run', '/api/pf/probe']) {
+  test(`a completed direct ${endpoint} operation is released before a later Reset`, async () => {
+    const outboundSignals = [];
+    const fetchImpl = async (url, init) => {
+      const probe = String(url).startsWith('https://pf.example/as/authorization.oauth2');
+      if (probe || (endpoint === '/api/tester/run' && String(url).includes('/as/authorize'))) outboundSignals.push(init?.signal);
+      if (probe) return new Response('rejected', { status: 400 });
+      return fetch(url, init);
+    };
+    const server = http.createServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+    let first = true;
+    server.on('request', createApp({ port, env: { PF_BASE_URL: 'https://pf.example' }, fetchImpl, selfFetchImpl: fetchImpl, onFirstAuthorization: () => { if (first) first = false; } }));
+    try {
+      const body = endpoint === '/api/pf/probe' ? { preset: 'client.dev', confirm: true } : {};
+      assert.equal((await post(base, endpoint, body)).status, 200);
+      assert.equal((await post(base, '/api/reset', {})).status, 200);
+      assert.equal(outboundSignals[0].aborted, false, `Reset must not abort a completed ${endpoint} operation`);
+      // A completed direct request must leave no operation that Reset can abort. Its captured outbound
+      // signal proves release; a second run also catches an incorrectly inherited aborted controller.
+      assert.equal((await post(base, endpoint, body)).status, 200);
+      if (endpoint === '/api/pf/probe') assert.equal(outboundSignals[1].aborted, false, 'a fresh probe must not inherit an aborted controller');
+    } finally { server.closeAllConnections(); server.close(); }
+  });
+}
+
+test('a lost nested response never says that no work began', async () => {
+  const server = http.createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  let runId;
+  const selfFetchImpl = async (url, init) => {
+    const response = await fetch(url, init);
+    if (String(url).endsWith('/api/tester/run')) {
+      runId = response.headers.get('x-run-id');
+      return { status: response.status, headers: response.headers, text: async () => { throw new Error('response connection lost after the tester ran'); } };
+    }
+    return response;
+  };
+  server.on('request', createApp({ port, selfFetchImpl }));
+  try {
+    const response = await post(base, '/api/chat', { message: 'Run the teaching-server tester' });
+    const body = await response.json();
+    assert.equal(response.status, 502);
+    assert.match(body.message, /may have started/i);
+    assert.match(body.message, /Check its run record before retrying/i);
+    assert.doesNotMatch(body.message, /Nothing was run/i);
+    assert.ok(runId, 'the nested tester ran before its response was lost');
+    const observation = await (await fetch(`${base}/api/run-observability/tester?run=${runId}`)).json();
+    assert.equal(observation.record.runId, runId);
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
 test('unknown prompts, bad bodies, wrong methods and downstream failure have bounded named recoveries', async () => {
   const lab = await startLab();
   try {
@@ -200,5 +366,13 @@ test('Real chat stays unavailable without a model credential; no session or loca
     assert.match(body.message, /CIMD_ANTHROPIC_API_KEY/);
     assert.equal(JSON.stringify(body).includes('unused-test-value'), false);
     assert.deepEqual(lab.attempts, []);
+    const local = await post(lab.base, '/api/chat', { message: 'What is CIMD?', history: [], localGuide: true });
+    assert.equal(local.status, 200, 'the explicit local-guide button works even while sign-in remains Real');
+    assert.match((await local.json()).reply, /Internet-Draft/);
+    assert.deepEqual(lab.attempts, [], 'an explanation does not call PingFederate or any model');
+    for (const localGuide of [false, 1, 'true', null]) {
+      const refused = await post(lab.base, '/api/chat', { message: 'What is CIMD?', history: [], localGuide });
+      assert.equal(refused.status, 400, 'only the literal local-guide opt-in is valid');
+    }
   } finally { await lab.close(); }
 });

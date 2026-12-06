@@ -9,7 +9,6 @@ import { StoryBoundary } from './StoryBoundary.jsx';
 const StoryRoot = lazy(() => import('./StoryRoot.jsx'));
 export const STORY_PREFIX = 'cimd';
 import Learn from './views/Learn.jsx';
-import AgentChatView from './views/AgentChatView.jsx';
 import PfView from './views/PfView.jsx';
 import LabView from './views/LabView.jsx';
 import TalkTrack from './views/TalkTrack.jsx';
@@ -25,9 +24,12 @@ import VerifyMark from "./components/VerifyMark.jsx";
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
 import PfSignIn from './PfSignIn.jsx';
+import AgentCompanion from './AgentCompanion.jsx';
+
+function ChatTab() { return <div className="view"><h2>CIMD lab agent</h2><p>Use the scripted guide to run the teaching server, inspect an explicit PingFederate probe, or explore the gateway simulation.</p></div>; }
 
 export const TABS = [
-  { id: 'chat', label: 'Agent chat', View: AgentChatView },
+  { id: 'chat', label: 'Agent chat', View: ChatTab },
   { id: 'learn', label: 'Learn', View: Learn },
   { id: 'pf', label: 'PingFederate as server', View: PfView },
   { id: 'lab', label: 'Lab as server', View: LabView },
@@ -57,7 +59,10 @@ export default function App() {
   const [theme, setTheme] = useState(() => readStored('cimd-theme') ?? 'auto');
   const [fontStep, setFontStep] = useState(() => { try { const f = localStorage.getItem('cimd.font'); return ['S','M','L'].includes(f) ? f : 'M'; } catch { return 'M'; } });
   const [resetKey, setResetKey] = useState(0);
+  const [chatResetKey, setChatResetKey] = useState(0);
   const [observation, setObservation] = useState(null);
+  const [freshNavigation, setFreshNavigation] = useState(0);
+  const [chatRevision, setChatRevision] = useState(0);
   const [resetNote, setResetNote] = useState('');
   const [hosted, setHosted] = useState(false);
   const [configDone, setConfigDone] = useState(false); // hosted is only known once /api/config has answered
@@ -134,6 +139,8 @@ export default function App() {
     setObservation(null); // a one-shot run-id handoff never survives Reset
     const r = await api.reset();
     setResetKey((k) => k + 1);
+    // A failed server reset restores diagrams only; do not discard an otherwise usable conversation.
+    if (r.ok) { setChatRevision((key) => key + 1); setChatResetKey((key) => key + 1); }
     setResetNote(r.ok ? 'Reset: server state cleared and diagram positions restored.' : 'Diagram positions restored; the server reset call failed.');
     try { window.dispatchEvent(new CustomEvent('cimd:reset')); } catch { /* no window events */ }
   };
@@ -146,13 +153,15 @@ export default function App() {
   // A run-id handoff is one shot. Opening its target keeps it for the target's mount; any other tab
   // consumes it instead of later applying a tester id to the gateway, or an old run to a new visit.
   const selectTab = (next) => {
-    setObservation(current => current?.kind === (next === 'h2' ? 'h2' : next === 'lab' ? 'tester' : null) ? { ...current } : null);
+    const kind = next === 'h2' ? 'h2' : next === 'lab' ? 'tester' : next === 'pf' ? 'probe' : null;
+    if (next === 'pf') setFreshNavigation(key => key + 1);
+    setObservation(current => next === 'pf' ? { kind: 'probe', runId: null } : current?.kind === kind ? { ...current } : null);
     setTab(next);
   };
   // ARIA tab pattern: one tab in the tab order, arrows/Home/End move focus and select.
   const observe = (next) => {
     setObservation(next ? { ...next } : null);
-    setTab(next.kind === 'h2' ? 'h2' : 'lab');
+    setTab({ h2: 'h2', tester: 'lab', probe: 'pf' }[next.kind] ?? 'chat');
   };
   const onTabKeyDown = (event) => {
     const here = TABS.findIndex((t) => t.id === tab);
@@ -172,6 +181,7 @@ export default function App() {
   };
 
   const Active = TABS.find((t) => t.id === tab).View;
+  const agent = <AgentCompanion key={chatRevision} target={tab} mode={info?.source} onNavigate={selectTab} onFreshNavigate={() => { setObservation({ kind: 'probe', runId: null }); setTab('pf'); setFreshNavigation(key => key + 1); }} resetKey={chatResetKey} source={info?.source} onObserve={observe} presentationHidden={presenter} />;
 
   const tablist = !presenter ? (
     <nav className="shell-nav" role="tablist" aria-label="Views" onKeyDown={onTabKeyDown}>
@@ -245,9 +255,12 @@ export default function App() {
         <p className="sr-only" role="status">{resetNote}</p>
         {/* No ARIA tabpanel role on <main>: axe flags role=tabpanel as not allowed for main (aria-allowed-role);
             the tablist's aria-controls still points here by id. */}
-        <main id="tabpanel" {...(presenter ? {} : { 'aria-labelledby': `tab-${tab}` })}>
-          <Active resetKey={resetKey} presenter={presenter} vertical={vertical} setVertical={setVertical} source={info?.source} observation={observation} onObserve={observe} />
-        </main>
+        <div className="app-workspace">
+          <main id="tabpanel" {...(presenter ? {} : { 'aria-labelledby': `tab-${tab}` })}>
+            <Active key={tab === 'pf' && !observation ? `pf-fresh-${freshNavigation}` : tab === 'pf' && observation?.kind === 'probe' ? `${observation.runId ?? 'fresh'}-${freshNavigation}` : undefined} resetKey={resetKey} presenter={presenter} vertical={vertical} setVertical={setVertical} source={info?.source} observation={observation} onObserve={observe} />
+          </main>
+          <div className="app-workspace-companion" hidden={presenter}>{agent}</div>
+        </div>
       </div>
       <ModeModal mode={info && configDone ? (info.source === 'real' ? 'real' : 'mock') : null} lines={{ ...MODE_LINES, mock: hosted ? MODE_LINES.hosted : MODE_LINES.mock }} suppress={storyOn} storageKey="cimd-mode" />
       <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={talkSteps} />

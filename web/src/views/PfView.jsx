@@ -42,7 +42,7 @@ function Validator() {
   );
 }
 
-export default function PfView({ resetKey, source }) {
+export default function PfView({ resetKey, source, observation }) {
   const [config, setConfig] = useState(null);
   const [status, setStatus] = useState(null);
   const [confirm, setConfirm] = useState(false);
@@ -50,7 +50,8 @@ export default function PfView({ resetKey, source }) {
   const [probe, setProbe] = useState(null);
   const [conformance, setConformance] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [runKey, setRunKey] = useState(); // undefined: nothing tried yet; null: the last attempt began no run; else the id of the run it began
+  // exact probe from its chat handoff; null for a fresh chat navigation: don't substitute an older record
+  const [runKey, setRunKey] = useState(() => observation?.kind === 'probe' ? observation.runId === null ? null : observation.runId : undefined);
 
   useEffect(() => { let live = true; api.config().then((r) => live && setConfig(r)); return () => { live = false; }; }, []);
 
