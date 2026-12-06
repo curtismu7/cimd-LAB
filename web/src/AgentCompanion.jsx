@@ -28,6 +28,12 @@ function ChatPopOut({ onOpen, onReturn, blocked = false }) {
   return <div className="agent-chat-window-controls"><button type="button" onClick={onReturn}>Return to column</button><button type="button" onClick={onOpen}>Pop out to a new window</button>{blocked && <p className="hint" role="status">The browser blocked the pop-out window. Allow pop-ups, or keep using the chat here.</p>}</div>;
 }
 
+// Exactly one primary per view (UI standard section 9). Views with no action of their own lead with the chat's Send;
+// the others keep their own primary (Simulate, Run probe, Run the tester, Evaluate) and Send stays plain there.
+// Both lists are written out so meta check-ui-patterns P9 can prove the per-view gate; a test pins that they split TABS.
+export const CHAT_LEADS = ['chat', 'stories', 'talk'];
+export const viewHasOwnPrimary = (target) => target === 'learn' || target === 'pf' || target === 'lab' || target === 'h2';
+
 // CIMD-only shell; the byte-pinned ChatPanel and FloatingDialog are not changed. One AgentChatView moves
 // between these containers; only Reset/mode and the guide's Start over explicitly replace its conversation.
 export default function AgentCompanion({ target, mode, onNavigate, onFreshNavigate, resetKey, source, onObserve, presentationHidden = false }) {
@@ -104,7 +110,7 @@ export default function AgentCompanion({ target, mode, onNavigate, onFreshNaviga
   }, []);
   useEffect(() => () => returnRef.current(), []);
   const props = { resetKey, source: mode, onNavigate, onFreshNavigate, onObserve: (value) => { returnFromPopup(true); close(); onObserve(value); } };
-  const content = <ChatSurfacePortal ref={surfaceRef}><AgentChatView {...props} /></ChatSurfacePortal>;
+  const content = <ChatSurfacePortal ref={surfaceRef}><AgentChatView {...props} sendPrimary={CHAT_LEADS.includes(target)} /></ChatSurfacePortal>;
   const resizing = useRef(null);
   const resizedWidth = useRef(width);
   const endResizeRef = useRef(null);

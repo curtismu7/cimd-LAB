@@ -22,7 +22,7 @@ export const STARTERS = [
 
 // CIMD's lab-specific result presenter surrounds the byte-pinned shared component. The shared panel
 // handles the conversation and busy state; this wrapper owns actions, evidence, Retry and Start over.
-export default function AgentChatView({ resetKey, source, onObserve, onNavigate, onFreshNavigate }) {
+export default function AgentChatView({ resetKey, source, onObserve, onNavigate, onFreshNavigate, sendPrimary = false }) {
   const [meta, setMeta] = useState(null);
   const [guideEnabled, setGuideEnabled] = useState(source !== 'real');
   const [turns, setTurns] = useState([]);
@@ -147,7 +147,12 @@ export default function AgentChatView({ resetKey, source, onObserve, onNavigate,
     {!guideEnabled && <p className="hint" data-testid="chat-real-fallback">{meta ? meta.agent?.reason ?? 'Real chat is not configured; no model credential is present. Use the local guide for lab workflows, or PingFederate as server for Real sign-in.' : 'Real chat is unavailable: no model credential (CIMD_ANTHROPIC_API_KEY) is configured in this lab. Use the local guide for lab workflows, or PingFederate as server for Real sign-in.'} <button type="button" onClick={() => { clear(); setGuideEnabled(true); }}>Use local lab guide</button></p>}
     <form className="chat-agent__form" onSubmit={(event) => { event.preventDefault(); sendDraft(); }}>
       <input ref={draftInput} value={input} onChange={(event) => setInput(event.target.value)} placeholder="Ask in words — for example a run, a fault, a check" aria-label="Message the agent" data-testid="chat-input" maxLength={2000} disabled={busy || !guideEnabled} />
-      <button type="submit" disabled={busy || !input.trim() || !guideEnabled} data-testid="chat-send">{busy ? '…' : 'Send'}</button>
+      {/* Send is the view's one primary only where the view has no primary action of its own (sendPrimary, set per tab by AgentCompanion). */}
+      {sendPrimary ? (
+        <button type="submit" className="primary" disabled={busy || !input.trim() || !guideEnabled} data-testid="chat-send">{busy ? '…' : 'Send'}</button>
+      ) : (
+        <button type="submit" disabled={busy || !input.trim() || !guideEnabled} data-testid="chat-send">{busy ? '…' : 'Send'}</button>
+      )}
     </form>
     {retryPrompt && <p className="hint" role="status">Ready to retry. Review the restored prompt, then use Send to run the request again.</p>}
     <div className="chat-local-controls">
