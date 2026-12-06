@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import App from '../App.jsx';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import App, { TABS } from '../App.jsx';
+import { CHAT_LEADS, viewHasOwnPrimary } from '../AgentCompanion.jsx';
 import { MOCK_TABLE } from '../../../server/src/gateway-sim-table.js';
 import { CLAIMS, TAGS, NOT_STATED, WHY, SLIDE, BANNER_TEXT } from '../../../server/src/gateway-sim-claims.js';
 import { DEFAULTS, LIMITS, DOCUMENTS, FAILURE_POLICIES, METADATA_TAGS } from '../../../server/src/gateway-sim.js';
@@ -274,14 +278,30 @@ describe('exactly one primary button per view state', () => {
     expect(primaries().map((b) => b.textContent)).toEqual(['Simulate']);
   });
 
-  it('Stories and Talk track have no action button, so no primary', async () => {
+  it('Stories and Talk track have no action of their own, so the chat\'s Send is the one primary', async () => {
     const user = userEvent.setup();
     render(<App />);
     await open(user, 'Stories');
     await screen.findByRole('heading', { name: 'Stories' });
-    expect(primaries()).toHaveLength(0);
+    expect(primaries().map((b) => b.textContent)).toEqual(['Send']);
     await open(user, 'Talk track');
     await screen.findByRole('heading', { name: /talk track/i });
-    expect(primaries()).toHaveLength(0);
+    expect(primaries().map((b) => b.textContent)).toEqual(['Send']);
+  });
+
+  it('every view has one primary owner: the chat\'s Send or the view\'s own action, never both', () => {
+    for (const { id } of TABS) expect([id, CHAT_LEADS.includes(id)]).toEqual([id, !viewHasOwnPrimary(id)]);
+  });
+});
+
+describe('agent chat resize handle', () => {
+  // meta check-ui-patterns A2: no outline:none without a replacement focus style; the shared agent-run kit's resize bar
+  // (.agentcol-split) uses a 2px var(--focus) ring with a 2px offset.
+  it('shows a token focus ring when focused from the keyboard', () => {
+    const css = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../app.css'), 'utf8');
+    const rules = [...css.matchAll(/\.agent-chat-resize:focus-visible\s*\{([^}]*)\}/g)].map((m) => m[1]);
+    expect(rules.length).toBeGreaterThan(0);
+    for (const body of rules) expect(body).not.toMatch(/outline\s*:\s*(?:none|0)\b/);
+    expect(rules.join(';')).toMatch(/outline\s*:\s*2px solid var\(--focus\)/);
   });
 });

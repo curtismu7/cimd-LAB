@@ -49,7 +49,7 @@
 .agent-chat-resize { position: absolute; top: 0; bottom: 0; left: -3px; width: 7px; cursor: ew-resize; z-index: 2; }
 .agent-chat-resize::after { content: ''; position: absolute; inset: 0 3px; background: var(--accent); opacity: 0; }
 .agent-chat-resize:hover::after, .agent-chat-resize:focus-visible::after { opacity: 1; }
-.agent-chat-resize:focus-visible { outline: none; }
+.agent-chat-resize:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; } /* as the shared agent-run kit's resize bar (.agentcol-split) */
 .agent-chat-inline-host, .app-workspace-companion { display: contents; }
 .agent-chat-popup { margin: 0; padding: 0.8rem; background: var(--bg); color: var(--text); }
 .agent-chat-popup .agent-chat-window-controls { margin-bottom: 0.8rem; }

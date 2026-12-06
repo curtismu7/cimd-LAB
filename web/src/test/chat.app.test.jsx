@@ -59,7 +59,7 @@ describe('CIMD Agent chat integration', () => {
     await user.click(screen.getByRole('button', { name: 'Start over' }));
     expect(screen.queryAllByTestId('chat-msg-agent')).toHaveLength(0);
     expect(screen.queryByTestId('chat-evidence')).not.toBeInTheDocument();
-    expect(screen.getByTestId('chat-send')).not.toHaveClass('primary');
+    expect(screen.getByTestId('chat-send')).toHaveClass('primary'); // the chat tab has no other action: Send is its one primary
     await user.click(screen.getByRole('tab', { name: 'Learn' }));
     await screen.findByRole('heading', { name: 'What CIMD is' });
   });
