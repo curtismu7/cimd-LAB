@@ -7,7 +7,12 @@ export async function startLab({ env = {}, webDist, now, simulate } = {}) {
   const server = http.createServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
-  const fetchImpl = async (url) => { attempts.push(String(url)); throw new Error('no network in tests'); };
+  const loopback = new RegExp(`^http://(?:127\\.0\\.0\\.1|localhost):${port}/`);
+  const fetchImpl = async (url, ...args) => {
+    attempts.push(String(url));
+    if (!loopback.test(String(url))) throw new Error('no network in tests');
+    return fetch(url, ...args);
+  };
   server.on('request', createApp({ port, env, fetchImpl, ...(webDist ? { webDist } : {}), ...(now ? { now } : {}), ...(simulate ? { simulate } : {}) }));
   const base = `http://127.0.0.1:${port}`;
   return { base, port, attempts, close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }) };

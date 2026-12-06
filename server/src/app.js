@@ -20,6 +20,7 @@ import { shelfInfo } from './shelfLink.js';
 import { RunObsError } from './runObservability.js';
 import { storyResponse } from './storyRoute.js';
 import { createRunLog, buildRunRecord, probeEvent, KINDS, OFFERED, NO_RUN } from './runLog.js';
+import { EXAMPLES, MAX_PROMPT, routeChatPrompt, createChatResponse, ChatRefused, gatewayChatResult } from './chat.js';
 
 const DEMO = { id: 'cimd-lab', name: 'CIMD Lab', version: '0.1.0' };
 const MAX_PASTED_BYTES = 16 * 1024;
@@ -60,7 +61,7 @@ const POST = ['POST'];
 const ROUTE_METHODS = new Map([
   ['/api/health', GET], ['/api/config', GET], ['/api/stories', GET], ['/api/story', GET], ['/api/validate', POST], ['/api/tester/run', POST],
   ['/api/pf/status', GET], ['/api/pf/probe', POST], ['/api/pf/conformance', POST], ['/api/reset', POST], ['/api/gateway-sim/info', GET], ['/api/gateway-sim/mock', GET],
-  ['/api/gateway-sim/evaluate', POST], ['/client.json', GET], ['/client-dev-local.json', GET], ['/callback', GET], ['/as/authorize', GET], ['/as/approve', POST], ['/as/token', POST],
+  ['/api/gateway-sim/evaluate', POST], ['/api/chat/meta', GET], ['/api/chat', POST], ['/client.json', GET], ['/client-dev-local.json', GET], ['/callback', GET], ['/as/authorize', GET], ['/as/approve', POST], ['/as/token', POST],
   ['/as/.well-known/oauth-authorization-server', GET],
 ]);
 // Express matches routes case-insensitively and ignores one trailing slash, so the 405 table does the same: GET and POST to the same spelling of a path
@@ -83,7 +84,7 @@ export function jsonErrorHandler(err, req, res, next) {
   return res.status(500).json({ error: 'server_error' });
 }
 
-export function createApp({ port, env = process.env, fetchImpl = fetch, webDist = DEFAULT_WEB_DIST, now = Date.now, customerFile, simulate = evaluate, logLine = () => {} } = {}) {
+export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetchImpl = fetch, webDist = DEFAULT_WEB_DIST, now = Date.now, customerFile, simulate = evaluate, logLine = () => {} } = {}) {
   const app = express();
   // customer.config.json (or CUSTOMER_CONFIG): validated once at start; bad fields fall back and are reported.
   const customer = loadCustomerConfig({ file: customerFile, env });
@@ -300,6 +301,40 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
     let parsed;
     try { parsed = JSON.parse(text); } catch { return res.status(400).json({ error: 'not_json' }); }
     return res.json(validateCimdDocument(parsed, null));
+  });
+
+  // The shared panel uses its lab-specific interpreter even in Real: no LLM or model credential is configured.
+  // Real still means only PingFederate for direction 1. One same-workspace request fans out internally to the exact
+  // existing endpoints, retaining their validation, loopback workspace grant, rate limits, masking and run records.
+  app.get('/api/chat/meta', limit('chat-meta'), (req, res) => res.set('Cache-Control', 'no-store').json({ mode: source, agent: { configured: false, model: null, reason: 'The optional real chat agent is not configured. To enable it separately, set CIMD_ANTHROPIC_API_KEY in CIMD Lab’s own .env, then restart; no key exists now. Mock chat works without it; Real sign-in remains on the existing PingFederate as server tab.' }, limits: { messageChars: MAX_PROMPT }, starters: EXAMPLES }));
+  app.post('/api/chat', limit('chat'), express.json({ limit: '20kb' }), async (req, res) => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).some(k => !['message', 'history'].includes(k)) || !Array.isArray(req.body.history ?? []) || (req.body.history ?? []).length > 40 || JSON.stringify(req.body.history ?? []).length > 12000) return res.status(400).json({ error: 'bad_message', message: 'Start over and send one question of at most 2,000 characters.' });
+    if (source === 'real') return res.status(503).json({ error: 'agent_not_configured', message: 'The optional real chat agent is not configured. To enable it separately, set CIMD_ANTHROPIC_API_KEY in CIMD Lab’s own .env, then restart; no key exists now. Mock chat works without it; use the existing PingFederate as server tab for Real sign-in.' });
+    let kind;
+    try { kind = routeChatPrompt(req.body.message); } catch (error) { if (!(error instanceof ChatRefused)) return res.status(500).json({ error: 'server_error', message: 'The guide could not read this request. Start over and try an example.' }); return res.status(400).json({ error: error.code, message: error.message }); }
+    if (kind === 'gateway' || kind === 'tester') {
+      const url = kind === 'tester' ? '/api/tester/run' : '/api/gateway-sim/evaluate';
+      let response;
+      try {
+        const remote = publicOrigin ? new URL(publicOrigin) : new URL(origin);
+        const internal = { host: remote.host, 'x-forwarded-host': remote.host, ...(publicOrigin ? { 'x-forwarded-proto': 'https' } : {}) };
+        // Loopback binding only: never proxy through the container's inbound listen address or a visitor host.
+        const upstream = await selfFetchImpl(`${origin}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: req.headers.cookie || '', ...internal }, ...(kind === 'gateway' ? { body: JSON.stringify({ ...SIM_DEFAULTS, allowlist: [...SIM_DEFAULTS.allowlist] }) } : {}), signal: AbortSignal.timeout(20000) });
+        const text = await upstream.text();
+        if (!upstream.headers.get('content-type')?.includes('application/json') || text.length > 160000) return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab returned an invalid response. Nothing is claimed; open its existing tab or retry.' });
+        response = { status: upstream.status, headers: { 'x-run-id': upstream.headers.get('x-run-id') }, body: JSON.parse(text) };
+      } catch { return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab’s local endpoint did not answer. Nothing was run; retry when the lab is healthy.' }); }
+      if (response.status < 200 || response.status >= 400) return res.status(502).json({ error: 'lab_flow_failed', message: `The ${kind === 'tester' ? 'teaching-server tester' : 'local gateway simulation'} could not complete. Open its existing tab for the full error, then retry.` });
+      const answer = kind === 'tester'
+        ? await createChatResponse(req.body.message, { source, tester: async () => ({ ok: true, data: response.body, runId: response.headers['x-run-id'] }) })
+        : gatewayChatResult(response.body, { source, runId: response.headers['x-run-id'] });
+      if (answer.kind === 'error') return res.status(502).json({ error: 'lab_flow_failed', message: answer.text });
+      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: answer.kind !== 'error' && (answer.summary?.outcome !== 'refused'), headline: answer.label, detail: kind === 'tester' && answer.summary ? `${answer.summary.passed} of ${answer.summary.total} matched` : answer.summary ? `${answer.summary.outcome}${answer.summary.via ? ` via ${answer.summary.via}` : ''}` : null }, steps: answer.steps ?? [], observation: { kind: answer.observationKind, runId: answer.runId } });
+    }
+    try {
+      const answer = await createChatResponse(req.body.message, { source });
+      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: true, headline: answer.label, detail: answer.source ?? answer.detail }, steps: answer.examples?.map(text => ({ title: 'Try this prompt', label: 'local guide', detail: text })) ?? [] });
+    } catch { return res.status(500).json({ error: 'server_error', message: 'The local guide failed. Choose an example or Start over.' }); }
   });
 
   // H2 2026 tab: a local simulation of client identity without secrets — CIMD on the MCP gateway. No network, no PingFederate. Stateless: nothing is

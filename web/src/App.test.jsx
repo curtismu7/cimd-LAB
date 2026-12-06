@@ -25,10 +25,11 @@ describe('presenter mode keys', () => {
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
   const press = (key, init = {}, target = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
   const presenting = () => screen.getByTestId('presenter').getAttribute('aria-pressed') === 'true';
+  const learn = () => screen.findByRole('heading', { name: 'What CIMD is' });
 
   it('P toggles presenter mode (either case), Esc leaves it, and there is still no banner', async () => {
     render(<App />);
-    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await screen.findByRole('heading', { name: 'Chat with the agent' });
     expect(presenting()).toBe(false);
     press('p');
     expect(presenting()).toBe(true);
@@ -45,7 +46,7 @@ describe('presenter mode keys', () => {
 
   it('keys with a modifier, auto-repeat, other keys and prevented events do nothing', async () => {
     render(<App />);
-    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await learn();
     for (const init of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) { press('p', init); expect(presenting()).toBe(false); }
     press('q');
     press('Enter');
@@ -57,7 +58,7 @@ describe('presenter mode keys', () => {
 
   it('keys typed into a field are ignored, and the listener is removed on unmount', async () => {
     const { unmount } = render(<App />);
-    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await learn();
     for (const tag of ['input', 'textarea', 'select']) {
       const el = document.body.appendChild(document.createElement(tag));
       press('p', {}, el);
@@ -90,7 +91,7 @@ describe('tabs and cross-cutting chrome', () => {
     expect(modal).toHaveTextContent('MOCK');
     expect(modal).toHaveTextContent(MODE_LINES.mock);
     expect(document.querySelector('.page > .banner')).toBeNull();
-    expect(await screen.findByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Chat with the agent' })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'PingFederate as server' }));
     expect(await screen.findByRole('heading', { name: /PingFederate as the authorization server/ })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Lab as server' }));
@@ -114,58 +115,58 @@ describe('tabs and cross-cutting chrome', () => {
 describe('tablist follows the ARIA tab pattern', () => {
   // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
-  const names = ['Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
+  const names = ['Agent chat', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
   const tab = (name) => screen.getByRole('tab', { name });
 
   it('only the selected tab is in the tab order, and the panel is labelled by it', async () => {
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'What CIMD is' })); // the panel is in
-    expect(document.getElementById('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-learn');
+    expect(await screen.findByRole('heading', { name: 'Chat with the agent' })); // the panel is in
+    expect(document.getElementById('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-chat');
     expect(document.querySelector('#tabpanel').tagName).toBe('MAIN'); // no tabpanel role: axe aria-allowed-role refuses it on <main>
-    for (const name of names) expect(tab(name)).toHaveAttribute('tabindex', name === 'Learn' ? '0' : '-1');
-    expect(tab('Learn')).toHaveAttribute('aria-selected', 'true');
+    for (const name of names) expect(tab(name)).toHaveAttribute('tabindex', name === 'Agent chat' ? '0' : '-1');
+    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Talk track')).toHaveAttribute('aria-selected', 'false');
-    expect(tab('Learn')).toHaveAttribute('aria-controls', 'tabpanel');
+    expect(tab('Agent chat')).toHaveAttribute('aria-controls', 'tabpanel');
   });
 
   it('ArrowRight and ArrowLeft move focus and select, wrapping at the ends', async () => {
     const user = userEvent.setup();
     render(<App />);
-    tab('Learn').focus();
-    await user.keyboard('{ArrowRight}');
+    tab('Agent chat').focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(tab('PingFederate as server')).toHaveFocus();
     expect(tab('PingFederate as server')).toHaveAttribute('aria-selected', 'true');
     expect(tab('PingFederate as server')).toHaveAttribute('tabindex', '0');
     expect(tab('Learn')).toHaveAttribute('tabindex', '-1');
     expect(await screen.findByRole('heading', { name: /PingFederate as the authorization server/ })).toBeInTheDocument();
-    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
     expect(tab('Talk track')).toHaveFocus();
     expect(tab('Talk track')).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{ArrowRight}');
-    expect(tab('Learn')).toHaveFocus();
-    expect(tab('Learn')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Agent chat')).toHaveFocus();
+    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('Home and End jump to the first and last tab', async () => {
     const user = userEvent.setup();
     render(<App />);
-    tab('Learn').focus();
+    tab('Agent chat').focus();
     await user.keyboard('{End}');
     expect(tab('Talk track')).toHaveFocus();
     expect(tab('Talk track')).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
     await user.keyboard('{Home}');
-    expect(tab('Learn')).toHaveFocus();
-    expect(tab('Learn')).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
+    expect(tab('Agent chat')).toHaveFocus();
+    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('heading', { name: 'Chat with the agent' })).toBeInTheDocument();
   });
 
   it('other keys do nothing, and a click still selects and takes the tab stop', async () => {
     const user = userEvent.setup();
     render(<App />);
-    tab('Learn').focus();
+    tab('Agent chat').focus();
     await user.keyboard('a');
-    expect(tab('Learn')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
     await user.click(tab('Lab as server'));
     expect(tab('Lab as server')).toHaveAttribute('tabindex', '0');
     expect(tab('Learn')).toHaveAttribute('tabindex', '-1');
@@ -242,7 +243,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
       return json({ ok: true });
     }));
     render(<App />);
-    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await screen.findByRole('heading', { name: 'Chat with the agent' });
     await act(async () => {});
     expect(screen.queryByTestId('mode-modal')).toBeNull();
     release();
@@ -256,7 +257,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
       return json({ ok: true });
     }));
     render(<App />);
-    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await screen.findByRole('heading', { name: 'Chat with the agent' });
     await act(async () => {});
     expect(screen.queryByTestId('mode-modal')).toBeNull();
   });
@@ -269,7 +270,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
     expect(screen.queryByTestId('mode-modal')).toBeNull();
     first.unmount();
     render(<App />);
-    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await screen.findByRole('heading', { name: 'Chat with the agent' });
     expect(screen.queryByTestId('mode-modal')).toBeNull();
   });
 
@@ -288,7 +289,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
   it('no banner paragraph remains anywhere on the page', async () => {
     configAs('local');
     render(<App />);
-    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await screen.findByRole('heading', { name: 'Chat with the agent' });
     expect(document.querySelector('.banner')).toBeNull();
     expect(screen.queryByText(/PingFederate parts use real PingFederate/, { selector: '.banner' })).toBeNull();
   });

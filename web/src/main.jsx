@@ -7,6 +7,7 @@ import './components/JsonPane.css';
 import './components/VerifyMark.css';
 import './diagram-kit/controls/diagram-controls.css';
 import './app.css';
+import './chat-agent/chat-agent.css';
 import './story/story.css';
 
 createRoot(document.getElementById('root')).render(<App />);

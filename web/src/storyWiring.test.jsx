@@ -231,6 +231,7 @@ describe('Learn tabs with the real App and Story engine', () => {
       return { ok: true, status: 200, json: async () => ({}) };
     }));
     const { unmount } = render(<App />);
+    await user.click(screen.getByRole('tab', { name: 'Learn' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Sources' })).toBeInTheDocument());
     await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
     const caps = await fetchStory();

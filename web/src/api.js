@@ -16,6 +16,8 @@ async function call(method, path, body) {
 }
 export const api = {
   config: () => call('GET', '/api/config'),
+  chatMeta: () => call('GET', '/api/chat/meta'),
+  chat: (message, history) => call('POST', '/api/chat', { message, history }),
   info: () => call('GET', '/api/info'),
   setMode: (source) => call('POST', '/api/mode', { source }),
   realAuthConfig: () => call('GET', '/api/auth/real/config'),

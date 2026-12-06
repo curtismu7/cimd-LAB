@@ -1,6 +1,7 @@
 // Opened from Customer Agent LAB: the strip and the header Back button show; nothing is preselected.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from '@testing-library/user-event';
 import React from "react";
 import fs from "node:fs";
 import path from "node:path";
@@ -33,7 +34,9 @@ describe("return link", () => {
   it("?from=customer-agent: the strip is the first thing in the page (no banner), header Back in the tools", async () => {
     window.history.replaceState(null, "", "/?from=customer-agent&uc=UC43&vertical=banking");
     render(<App />);
+    expect(screen.getByRole('tab', { name: 'Agent chat' })).toHaveAttribute('aria-selected', 'true');
     const note = await screen.findByRole("note", NOTE);
+    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
     await screen.findByRole("heading", { name: "What CIMD is" });
     expect(note.textContent).toContain("UC43");
     expect(document.querySelector(".page-region").firstElementChild).toBe(note);
@@ -52,6 +55,8 @@ describe("return link", () => {
     for (const q of ["/", "/?from=elsewhere&uc=UC43", "/?from=customer-agent&uc=%3Cb%3E", "/?from=customer-agent&uc=UC43&vertical=a%20b"]) {
       window.history.replaceState(null, "", q);
       render(<App />);
+      expect(screen.getByRole('tab', { name: 'Agent chat' })).toHaveAttribute('aria-selected', 'true');
+      await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
       await screen.findByRole("heading", { name: "What CIMD is" });
       expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull();
       expect(screen.queryByRole("note", NOTE)).toBeNull();

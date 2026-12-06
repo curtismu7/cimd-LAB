@@ -39,7 +39,8 @@ const open = async (user, name) => { await user.click(screen.getByRole('tab', { 
 describe('app shell', () => {
   it('one shell bar holds the app name (h1), the tablist and the controls; the page below it starts with the main panel (no banner)', async () => {
     const { container } = render(<App />);
-    await screen.findByRole('heading', { name: 'What CIMD is' });
+    await screen.findByRole('heading', { name: 'Chat with the agent' });
+    expect(screen.getByRole('tab', { name: 'Agent chat', selected: true })).toBeInTheDocument();
     const bar = container.querySelector('header.shell-bar');
     expect(container.querySelectorAll('header')).toHaveLength(1);
     expect(bar.querySelector('h1')).toHaveTextContent('CIMD Lab');
@@ -233,6 +234,7 @@ describe('exactly one primary button per view state', () => {
   it('Learn: Simulate on the comparison topic; the other topics have no primary action', async () => {
     const user = userEvent.setup();
     render(<App />);
+    await open(user, 'Learn');
     await screen.findByRole('heading', { name: 'What CIMD is' });
     expect(primaries()).toHaveLength(0);
     await user.click(screen.getByRole('tab', { name: 'DCR versus CIMD' }));

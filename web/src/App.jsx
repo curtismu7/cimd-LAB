@@ -9,6 +9,7 @@ import { StoryBoundary } from './StoryBoundary.jsx';
 const StoryRoot = lazy(() => import('./StoryRoot.jsx'));
 export const STORY_PREFIX = 'cimd';
 import Learn from './views/Learn.jsx';
+import AgentChatView from './views/AgentChatView.jsx';
 import PfView from './views/PfView.jsx';
 import LabView from './views/LabView.jsx';
 import TalkTrack from './views/TalkTrack.jsx';
@@ -26,6 +27,7 @@ import ModeModal from "./mode-modal/ModeModal.jsx";
 import PfSignIn from './PfSignIn.jsx';
 
 export const TABS = [
+  { id: 'chat', label: 'Agent chat', View: AgentChatView },
   { id: 'learn', label: 'Learn', View: Learn },
   { id: 'pf', label: 'PingFederate as server', View: PfView },
   { id: 'lab', label: 'Lab as server', View: LabView },
@@ -50,7 +52,7 @@ function readStored(key) { try { return localStorage.getItem(key); } catch { ret
 function writeStored(key, value) { try { localStorage.setItem(key, value); } catch { /* storage may be blocked */ } }
 
 export default function App() {
-  const [tab, setTab] = useState('learn');
+  const [tab, setTab] = useState('chat');
   const [presenter, setPresenter] = useState(false);
   const [theme, setTheme] = useState(() => readStored('cimd-theme') ?? 'auto');
   const [fontStep, setFontStep] = useState(() => { try { const f = localStorage.getItem('cimd.font'); return ['S','M','L'].includes(f) ? f : 'M'; } catch { return 'M'; } });
