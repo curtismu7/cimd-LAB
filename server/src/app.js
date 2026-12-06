@@ -20,6 +20,7 @@ import { shelfInfo } from './shelfLink.js';
 import { RunObsError } from './runObservability.js';
 import { storyResponse } from './storyRoute.js';
 import { createRunLog, buildRunRecord, probeEvent, KINDS, OFFERED, NO_RUN } from './runLog.js';
+import { EXAMPLES, MAX_PROMPT, routeChatPrompt, createChatResponse, ChatRefused, gatewayChatResult } from './chat.js';
 
 const DEMO = { id: 'cimd-lab', name: 'CIMD Lab', version: '0.1.0' };
 const MAX_PASTED_BYTES = 16 * 1024;
@@ -60,7 +61,7 @@ const POST = ['POST'];
 const ROUTE_METHODS = new Map([
   ['/api/health', GET], ['/api/config', GET], ['/api/stories', GET], ['/api/story', GET], ['/api/validate', POST], ['/api/tester/run', POST],
   ['/api/pf/status', GET], ['/api/pf/probe', POST], ['/api/pf/conformance', POST], ['/api/reset', POST], ['/api/gateway-sim/info', GET], ['/api/gateway-sim/mock', GET],
-  ['/api/gateway-sim/evaluate', POST], ['/client.json', GET], ['/client-dev-local.json', GET], ['/callback', GET], ['/as/authorize', GET], ['/as/approve', POST], ['/as/token', POST],
+  ['/api/gateway-sim/evaluate', POST], ['/api/chat/meta', GET], ['/api/chat', POST], ['/client.json', GET], ['/client-dev-local.json', GET], ['/callback', GET], ['/as/authorize', GET], ['/as/approve', POST], ['/as/token', POST],
   ['/as/.well-known/oauth-authorization-server', GET],
 ]);
 // Express matches routes case-insensitively and ignores one trailing slash, so the 405 table does the same: GET and POST to the same spelling of a path
@@ -83,7 +84,7 @@ export function jsonErrorHandler(err, req, res, next) {
   return res.status(500).json({ error: 'server_error' });
 }
 
-export function createApp({ port, env = process.env, fetchImpl = fetch, webDist = DEFAULT_WEB_DIST, now = Date.now, customerFile, simulate = evaluate, logLine = () => {} } = {}) {
+export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetchImpl = fetch, webDist = DEFAULT_WEB_DIST, now = Date.now, customerFile, simulate = evaluate, logLine = () => {}, onFirstAuthorization } = {}) {
   const app = express();
   // customer.config.json (or CUSTOMER_CONFIG): validated once at start; bad fields fall back and are reported.
   const customer = loadCustomerConfig({ file: customerFile, env });
@@ -104,7 +105,7 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
   let auth;
   // Run observability (rule 27): the decisions of each run, one stdout line each (logLine), read back by /api/run-observability/:kind.
   const runs = createRunLog({ now, write: logLine });
-  const workspaces = createWorkspaces({ hosted, local: env.WORKSPACE, now, onEvict: (id) => { auth.drop(id); runs.drop(id); } });
+  const workspaces = createWorkspaces({ hosted, local: env.WORKSPACE, now, onEvict: (id) => { auth.reset(id); runs.drop(id); } });
   // A run is made in the mode the lab is in now. The response carries its id (X-Run-Id), so the page knows an attempt began a run.
   const beginRun = (req, res, kind) => { workspaces.touch(req.workspaceId); const run = runs.begin(req.workspaceId, kind, source); res.set('X-Run-Id', run.id); return run; };
   // Rule 19: source is 'mock' (the lab's teaching server only, the default) or 'real' (the same lab plus a real
@@ -118,7 +119,8 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
   const realFix = () => `Real mode needs: ${loginProblems(pfConfig()).join('; ')}. Set them in the lab's environment, then restart.`;
   auth = createAuthServer({
     touch: workspaces.touch,
-    onDecision: (req, event) => runs.record(req.workspaceId, req.runId, event),
+    isCurrent: workspaces.isCurrent,
+    onDecision: (req, event) => { if (workspaces.isCurrent(req)) runs.record(req.workspaceId, req.runId, event); },
     allowedHosts: allowList.length ? new Set(allowList) : null,
     issuer: `${origin}/as`,
     // Only the lab's own origin and its /fixtures/ path are opened over http; no other private range or port.
@@ -302,6 +304,48 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
     return res.json(validateCimdDocument(parsed, null));
   });
 
+  // The shared panel uses its lab-specific interpreter even in Real: no LLM or model credential is configured.
+  // Real still means only PingFederate for direction 1. One same-workspace request fans out internally to the exact
+  // existing endpoints, retaining their validation, loopback workspace grant, rate limits, masking and run records.
+  app.get('/api/chat/meta', limit('chat-meta'), (req, res) => res.set('Cache-Control', 'no-store').json({ mode: source, agent: { configured: false, model: null, reason: 'The optional real chat agent is not configured. To enable it separately, set CIMD_ANTHROPIC_API_KEY in CIMD Lab’s own .env, then restart; no key exists now. Mock chat works without it; Real sign-in remains on the existing PingFederate as server tab.' }, limits: { messageChars: MAX_PROMPT }, starters: EXAMPLES }));
+  app.post('/api/chat', limit('chat'), express.json({ limit: '20kb' }), async (req, res) => {
+    const delegation = workspaces.delegateChat(req.workspaceId);
+    // Outer browser cancellation must stop the nested tester too, not merely hide its eventual reply.
+    // The nested request is loopback and stays connected unless its explicit delegation signal aborts.
+    const onClose = () => { if (!res.writableEnded) delegation.controller.abort(); };
+    res.on('close', onClose);
+    try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).some(k => !['message', 'history'].includes(k)) || !Array.isArray(req.body.history ?? []) || (req.body.history ?? []).length > 40 || JSON.stringify(req.body.history ?? []).length > 12000) return res.status(400).json({ error: 'bad_message', message: 'Start over and send one question of at most 2,000 characters.' });
+    if (source === 'real') return res.status(503).json({ error: 'agent_not_configured', message: 'The optional real chat agent is not configured. To enable it separately, set CIMD_ANTHROPIC_API_KEY in CIMD Lab’s own .env, then restart; no key exists now. Mock chat works without it; use the existing PingFederate as server tab for Real sign-in.' });
+    let kind;
+    try { kind = routeChatPrompt(req.body.message); } catch (error) { if (!(error instanceof ChatRefused)) return res.status(500).json({ error: 'server_error', message: 'The guide could not read this request. Start over and try an example.' }); return res.status(400).json({ error: error.code, message: error.message }); }
+    if (kind === 'gateway' || kind === 'tester') {
+      const url = kind === 'tester' ? '/api/tester/run' : '/api/gateway-sim/evaluate';
+
+      let response;
+      try {
+        const remote = publicOrigin ? new URL(publicOrigin) : new URL(origin);
+        const internal = { host: remote.host, 'x-forwarded-host': remote.host, ...(publicOrigin ? { 'x-forwarded-proto': 'https' } : {}) };
+        // Loopback binding only: never proxy through the container's inbound listen address or a visitor host.
+        const upstream = await selfFetchImpl(`${origin}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cimd-chat-workspace': delegation.token, ...internal }, ...(kind === 'gateway' ? { body: JSON.stringify({ ...SIM_DEFAULTS, allowlist: [...SIM_DEFAULTS.allowlist] }) } : {}), signal: AbortSignal.any([delegation.signal, AbortSignal.timeout(20000)]) });
+        const text = await upstream.text();
+        if (!upstream.headers.get('content-type')?.includes('application/json') || text.length > 160000) return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab returned an invalid response. Nothing is claimed; open its existing tab or retry.' });
+        response = { status: upstream.status, headers: { 'x-run-id': upstream.headers.get('x-run-id') }, body: JSON.parse(text) };
+      } catch { return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab’s local endpoint did not answer. Nothing was run; retry when the lab is healthy.' }); }
+      if (response.status < 200 || response.status >= 400) return res.status(502).json({ error: 'lab_flow_failed', message: `The ${kind === 'tester' ? 'teaching-server tester' : 'local gateway simulation'} could not complete. Open its existing tab for the full error, then retry.` });
+      const answer = kind === 'tester'
+        ? await createChatResponse(req.body.message, { source, tester: async () => ({ ok: true, data: response.body, runId: response.headers['x-run-id'] }) })
+        : gatewayChatResult(response.body, { source, runId: response.headers['x-run-id'] });
+      if (answer.kind === 'error') return res.status(502).json({ error: 'lab_flow_failed', message: answer.text });
+      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: answer.kind !== 'error' && (answer.summary?.outcome !== 'refused'), headline: answer.label, detail: kind === 'tester' && answer.summary ? `${answer.summary.passed} of ${answer.summary.total} matched` : answer.summary ? `${answer.summary.outcome}${answer.summary.via ? ` via ${answer.summary.via}` : ''}` : null }, steps: answer.steps ?? [], observation: { kind: answer.observationKind, runId: answer.runId } });
+    }
+    try {
+      const answer = await createChatResponse(req.body.message, { source });
+      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: true, headline: answer.label, detail: answer.source ?? answer.detail }, steps: answer.examples?.map(text => ({ title: 'Try this prompt', label: 'local guide', detail: text })) ?? [] });
+    } catch { return res.status(500).json({ error: 'server_error', message: 'The local guide failed. Choose an example or Start over.' }); }
+    } finally { res.off('close', onClose); delegation.revoke(); }
+  });
+
   // H2 2026 tab: a local simulation of client identity without secrets — CIMD on the MCP gateway. No network, no PingFederate. Stateless: nothing is
   // kept per workspace, so there is nothing to evict. Every answer passes through maskDeep.
   app.get('/api/gateway-sim/info', (req, res) => {
@@ -329,18 +373,23 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
 
   // Direction 2 tester: probe the lab's own authorization server.
   app.post('/api/tester/run', limit('tester'), async (req, res) => {
+    const operation = req.chatOperation ?? workspaces.delegateChat(req.workspaceId);
+    const onClose = () => { if (!res.writableEnded) operation.controller.abort(); };
+    res.on('close', onClose);
     // The tester calls /as over loopback without a cookie, so it presents a one-run token that maps to this caller's workspace.
     let run;
     let obsRun;
     try {
       obsRun = beginRun(req, res, 'tester');
-      run = workspaces.grantInternal(req.workspaceId, obsRun.id);
-      res.set('Cache-Control', 'no-store').json(await runServerTests({ asBase: `${origin}/as`, fixtureBase: origin, fetchImpl, headers: { 'x-cimd-internal': run.grant } }));
+      run = workspaces.grantInternal(req.workspaceId, obsRun.id, req.chatOperation ?? null);
+      res.set('Cache-Control', 'no-store').json(await runServerTests({ asBase: `${origin}/as`, fixtureBase: origin, fetchImpl, signal: operation.controller.signal, onFirstAuthorization, headers: { 'x-cimd-internal': run.grant } }));
     } catch {
       res.status(500).json({ error: 'tester_failed' });
     } finally {
+      res.off('close', onClose);
+      if (!req.chatOperation) operation.revoke();
       run?.revoke();
-      if (obsRun) runs.end(req.workspaceId, obsRun.id);
+      if (obsRun && workspaces.isCurrent(req)) runs.end(req.workspaceId, obsRun.id);
     }
   });
 
@@ -403,8 +452,8 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
     if (!KINDS.includes(kind)) return res.status(404).json({ error: 'unknown_kind', message: `No run observability for "${kind.slice(0, 40)}".` });
     res.set('Cache-Control', 'no-store');
     if (OFFERED[kind]?.[source]) return res.json({ record: null, offered: false, message: OFFERED[kind][source] });
-    const run = runs.latest(req.workspaceId, kind, source);
-    if (!run) return res.json({ record: null, offered: true, message: NO_RUN[kind] });
+    const run = req.query.run ? runs.byId(req.workspaceId, kind, source, String(req.query.run)) : runs.latest(req.workspaceId, kind, source);
+    if (!run) return res.json({ record: null, offered: true, message: req.query.run ? `The requested ${kind} run is no longer available in this mode. It may have been reset or evicted; start a new run to see its record.` : NO_RUN[kind] });
     try {
       return res.json({ record: await buildRunRecord({ kind, run }), offered: true });
     } catch (error) {
@@ -417,8 +466,7 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, webDist 
   // State is ephemeral and per workspace: Reset clears only the caller's in-memory pending requests and codes
   // (TTL 60 s codes, 5 min pending). Nothing is persisted.
   app.post('/api/reset', limit('reset', RESET_RATE_LIMIT), (req, res) => {
-    auth.reset(req.workspaceId);
-    runs.drop(req.workspaceId);
+    workspaces.reset(req.workspaceId);
     res.json({ ok: true });
   });
 

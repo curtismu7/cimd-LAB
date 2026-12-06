@@ -337,7 +337,7 @@ describe('H2 2026 tab inside the app', () => {
   it('is a tab; the release claim is UNVERIFIED in the modal line and in the H2 tab own banner, also in presenter mode; Reset returns the tab to Mock', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(TABS.map((t) => t.id)).toEqual(['learn', 'pf', 'lab', 'h2', 'stories', 'talk']);
+    expect(TABS.map((t) => t.id)).toEqual(['chat', 'learn', 'pf', 'lab', 'h2', 'stories', 'talk']);
     for (const tab of TABS) {
       await user.click(screen.getByRole('tab', { name: tab.label }));
       expect(document.querySelector('.page > .banner')).toBeNull(); // the page-wide banner is gone on every tab

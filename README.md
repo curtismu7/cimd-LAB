@@ -14,6 +14,12 @@ Catalog: D36
 | 2. Lab as server | A client.dev-style tester | This lab's own CIMD-capable authorization server | In process; fetches the client_id document you give it |
 | CIMD on the MCP gateway tab | A simulated client | A simulated MCP gateway (a Ping release claim, **UNVERIFIED on our tenant**) | In process, offline |
 
+## Agent chat (default tab)
+
+The default **Agent chat** tab is a bounded CIMD guide, not a general-purpose assistant. In Mock it uses fixed explanations or routes only its explicit tester/gateway examples through the existing `POST /api/tester/run` and `POST /api/gateway-sim/evaluate` endpoints, using loopback requests and the default public example. Its evidence and observation links are the same runs those tabs produce. No LLM, remote MCP gateway, arbitrary URL, or tool execution is added.
+
+Real remains PingFederate-only: chat answers `503 agent_not_configured`. The optional Real-agent settings `CIMD_ANTHROPIC_API_KEY` and `CIMD_AGENT_MODEL` are empty in `.env.example`; no SDK is connected by this integration. If a future reviewed integration is enabled, a key belongs in this lab's own `.env` beside `docker-compose.yml` and in the owner's Bitwarden, never the browser or chat transcript. Mock chat works without a key; use the existing **PingFederate as server** tab for Real sign-in. **Start over**, global Reset, and mode switching clear pending chat turns. The chat's loopback operation stays in the caller's existing workspace even before a hosted browser has a cookie; Reset cancels its in-flight work before clearing that workspace. **View the record** opens the exact completed run in the existing tab (the local gateway simulation in Live), never an unrelated newer run.
+
 ## What is simulated
 
 - **Direction 1 uses real PingFederate only.** There is no PingFederate mock. This is an owner decision (2026-10-28) and an exception to standalone rules 1 and 18; the exception is recorded on the board. Nothing in this lab's PingFederate lane was changed by the MCP-gateway-CIMD work.

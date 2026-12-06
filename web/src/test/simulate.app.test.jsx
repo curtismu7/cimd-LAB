@@ -42,6 +42,7 @@ describe('Simulate really starts the diagram, primary or plain', () => {
   it('Learn: the primary Simulate (children function) starts the diagram', async () => {
     const user = userEvent.setup();
     render(<App />);
+    await user.click(screen.getByRole('tab', { name: 'Learn' }));
     await screen.findByRole('heading', { name: 'What CIMD is' });
     await user.click(screen.getByRole('tab', { name: 'DCR versus CIMD' }));
     expect(screen.getByRole('button', { name: 'Simulate' })).toHaveClass('primary');

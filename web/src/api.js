@@ -1,10 +1,11 @@
 // Same-origin calls to the lab's own server. Never any other host.
-async function call(method, path, body) {
+async function call(method, path, body, signal) {
   try {
     const response = await fetch(path, {
       method,
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
     let data = null;
     try { data = await response.json(); } catch { /* empty or non-JSON body */ }
@@ -16,6 +17,8 @@ async function call(method, path, body) {
 }
 export const api = {
   config: () => call('GET', '/api/config'),
+  chatMeta: () => call('GET', '/api/chat/meta'),
+  chat: (message, history, signal) => call('POST', '/api/chat', { message, history }, signal),
   info: () => call('GET', '/api/info'),
   setMode: (source) => call('POST', '/api/mode', { source }),
   realAuthConfig: () => call('GET', '/api/auth/real/config'),
@@ -29,7 +32,7 @@ export const api = {
   gatewaySimMock: () => call('GET', '/api/gateway-sim/mock'),
   gatewaySimEvaluate: (input) => call('POST', '/api/gateway-sim/evaluate', input),
   tester: () => call('POST', '/api/tester/run'),
-  runObservability: (kind) => call('GET', `/api/run-observability/${encodeURIComponent(kind)}`),
+  runObservability: (kind, runId) => call('GET', `/api/run-observability/${encodeURIComponent(kind)}${runId ? `?run=${encodeURIComponent(runId)}` : ''}`),
   stories: () => call('GET', '/api/stories'),
   story: (vertical) => call('GET', `/api/stories/${encodeURIComponent(vertical)}`),
   reset: () => call('POST', '/api/reset'),

@@ -32,7 +32,7 @@ export default function RunRecord({ kind, source, runKey }) {
     const mine = ++seq.current;
     if (runKey === null) { setState({ noRun: true }); return undefined; } // the last attempt began no run: never show an older record under it
     setState({ loading: true });
-    api.runObservability(kind).then((r) => {
+    api.runObservability(kind, runKey).then((r) => {
       if (mine !== seq.current) return; // a newer read owns the panel
       if (r.ok && r.data && 'record' in r.data) setState({ record: r.data.record, offered: r.data.offered, message: r.data.message });
       else setState({ record: { error: r.data?.error ?? 'network_error', message: r.data?.message ?? "The lab's server did not answer." } });
