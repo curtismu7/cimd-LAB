@@ -25,7 +25,10 @@ describe('presenter mode keys', () => {
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
   const press = (key, init = {}, target = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
   const presenting = () => screen.getByTestId('presenter').getAttribute('aria-pressed') === 'true';
-  const learn = () => screen.findByRole('heading', { name: 'What CIMD is' });
+  const learn = async () => {
+    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+    return screen.findByRole('heading', { name: 'What CIMD is' });
+  };
 
   it('P toggles presenter mode (either case), Esc leaves it, and there is still no banner', async () => {
     render(<App />);

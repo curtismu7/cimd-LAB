@@ -106,8 +106,8 @@ describe('CIMD Agent chat integration', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByTestId('mode-real')).toBeEnabled());
     await user.click(screen.getByTestId('mode-real'));
-    await waitFor(() => expect(screen.getByTestId('chat-real-off')).toHaveTextContent('no model credential'));
-    expect(screen.getByTestId('chat-real-off')).toHaveTextContent('CIMD_ANTHROPIC_API_KEY');
+    await waitFor(() => expect(screen.getByTestId('chat-real-fallback')).toHaveTextContent('no model credential'));
+    expect(screen.getByTestId('chat-real-fallback')).toHaveTextContent('CIMD_ANTHROPIC_API_KEY');
     expect(screen.getByTestId('chat-note')).toHaveTextContent('does not enable an LLM');
     expect(screen.getByTestId('chat-mode-chip')).toHaveTextContent('SCRIPTED LOCAL');
     expect(screen.getByTestId('sign-in')).toBeInTheDocument();
