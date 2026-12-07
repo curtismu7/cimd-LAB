@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VERTICALS, CAST_KEYS, DEFAULTS } from './customer.js';
+import { AIRLINE } from './brand/airlineBrand.js';
 
 // Stories as data: stories/common.json (intro, beat titles, talk-track points) and one pack per vertical
 // (cast and the retelling of each beat). Text carries {{cast.name}} tokens; rendering fails loudly on any token
@@ -27,7 +28,14 @@ export function loadStories(dir = DEFAULT_DIR) {
   const read = (name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
   const common = read('common.json');
   const packs = {};
-  for (const id of VERTICALS) packs[id] = read(`${id}.json`);
+  for (const id of VERTICALS) {
+    const pack = read(`${id}.json`);
+    if (id === 'airlines' || id === 'airline') {
+      pack.label = AIRLINE.name;
+      pack.cast = { ...pack.cast, company: AIRLINE.name, resource: `${AIRLINE.shortName} loyalty and bookings API` };
+    }
+    packs[id] = pack;
+  }
   return { common, packs };
 }
 

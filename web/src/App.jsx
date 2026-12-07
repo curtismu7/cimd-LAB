@@ -20,13 +20,14 @@ import Stories from './views/Stories.jsx';
 import H2View from './views/H2View.jsx';
 import ShelfLink from "./components/ShelfLink.jsx";
 import VerifyMark from "./components/VerifyMark.jsx";
+import { AIRLINE } from './brand/airlineBrand.js';
 // Opened from Customer Agent LAB (UC43 routes here): strip + header Back only; no tab or vertical is preselected.
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
 import PfSignIn from './PfSignIn.jsx';
 import AgentCompanion from './AgentCompanion.jsx';
 
-function ChatTab() { return <div className="view"><h2>CIMD lab agent</h2><p>Use the scripted guide to run the teaching server, inspect an explicit PingFederate probe, or explore the gateway simulation.</p></div>; }
+function ChatTab() { return <div className="view"><h2>CIMD lab agent</h2><p>The Stories tab retells this lab for {AIRLINE.name}, alongside its travel, banking and healthcare packs.</p><p>Use the scripted guide to run the teaching server, inspect an explicit PingFederate probe, or explore the gateway simulation.</p></div>; }
 
 export const TABS = [
   { id: 'chat', label: 'Agent chat', View: ChatTab },

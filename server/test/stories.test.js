@@ -7,6 +7,7 @@ import http from 'node:http';
 import { createApp } from '../src/app.js';
 import { VERTICALS, DEFAULTS, validateConfig, CAST_KEYS } from '../src/customer.js';
 import { STORIES, tokensIn, fill, renderStory, castFor, talkTrackMarkdown, StoryError, WORD_KEYS } from '../src/stories.js';
+import { AIRLINE, RETIRED_AIRLINE_NAMES, findRetiredNames } from '../src/brand/airlineBrand.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -116,11 +117,19 @@ test('API: list, render per vertical, unknown vertical is 404, customer cast is 
   } finally { await lab.close(); fs.rmSync(path.dirname(file), { recursive: true, force: true }); }
 });
 
-test('airline pack: its own fictional cast, all ten beats, no raw tokens, a different story from travel (AirGuard Airlines default)', () => {
+test('airline pack: its shared fictional cast, all ten beats, no raw tokens, a different story from travel (shared airline default)', () => {
   const airlines = renderStory('airlines');
-  assert.equal(airlines.label, 'AirGuard Airlines');
-  assert.equal(airlines.cast.company, 'AirGuard Airlines');
-  assert.match(airlines.cast.clientUrl, /^https:\/\/boardwise\.airguard\.example\//);
+  assert.equal(airlines.label, AIRLINE.name);
+  assert.equal(airlines.cast.company, AIRLINE.name);
+  assert.equal(airlines.cast.clientUrl, `https://boardwise.${AIRLINE.host}.example/oauth/client.json`);
+  // JSON 4c host exception: assembled URL-looking template fragments fail the shipped-host scanner, so pin both literals here.
+  for (const id of ['airlines', 'airline']) {
+    const json = JSON.parse(fs.readFileSync(path.join(root, 'stories', `${id}.json`), 'utf8'));
+    assert.equal(json.cast.clientUrl, `https://boardwise.${AIRLINE.host}.example/oauth/client.json`, id);
+  }
+  const rendered = JSON.stringify(airlines) + talkTrackMarkdown();
+  assert.ok(rendered.includes(AIRLINE.name));
+  assert.deepEqual(findRetiredNames(rendered), []);
   assert.equal(airlines.beats.length, 10);
   for (const beat of airlines.beats) {
     assert.ok(beat.story.length > 60, beat.id);
@@ -135,6 +144,9 @@ test('airline pack: its own fictional cast, all ten beats, no raw tokens, a diff
   assert.notEqual(airlines.cast.company, travel.cast.company);
   // The customer's own cast still overrides the pack's.
   assert.match(renderStory('airline', { ...DEFAULTS, cast: { company: 'Custom Air' } }).beats[0].story, /Custom Air/);
+  const saved = renderStory('airlines', { ...DEFAULTS, cast: { company: RETIRED_AIRLINE_NAMES[0] } });
+  assert.equal(saved.cast.company, RETIRED_AIRLINE_NAMES[0]);
+  assert.match(saved.beats[0].story, new RegExp(RETIRED_AIRLINE_NAMES[0]));
 });
 
 test('airline and airlines are valid customer verticals and an unregistered pack is refused', () => {

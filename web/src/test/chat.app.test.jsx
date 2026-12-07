@@ -6,6 +6,7 @@ import App from '../App.jsx';
 import { mockRecord } from '../run-observability/fixtures.js';
 import { CLAIMS, TAGS, NOT_STATED, WHY, SLIDE, BANNER_TEXT } from '../../../server/src/gateway-sim-claims.js';
 import { DEFAULTS, LIMITS, DOCUMENTS, FAILURE_POLICIES, METADATA_TAGS } from '../../../server/src/gateway-sim.js';
+import { AIRLINE } from '../brand/airlineBrand.js';
 
 afterEach(cleanup);
 
@@ -51,6 +52,7 @@ describe('CIMD Agent chat integration', () => {
     const user = userEvent.setup();
     render(<App />);
     expect(screen.getByRole('tab', { name: 'Agent chat', selected: true })).toBeInTheDocument();
+    expect(screen.getByText(`The Stories tab retells this lab for ${AIRLINE.name}, alongside its travel, banking and healthcare packs.`)).toBeInTheDocument();
     expect(screen.getAllByRole('tab')).toHaveLength(7);
     expect(screen.getByTestId('chat-mode-chip')).toHaveTextContent('SIMULATED');
     expect(screen.getByTestId('chat-note')).toHaveTextContent('No LLM');

@@ -71,7 +71,7 @@ This app reads its own `.env` in the repo folder (copy `.env.example`; `npm star
 - `ALLOWED_CLIENT_HOSTS` (optional) - comma list of client_id hosts the lab's own teaching server will fetch from; any other host is refused before a request is made (`host_not_allowed`). Unset means no allow-list. It does not affect the CIMD on the MCP gateway tab, which has its own allowlist field.
 - `CIMD_CLIENT_ID_URL`, `CIMD_REDIRECT_URI` (optional) - the public https address of this lab's own client document and its callback, which PingFederate must be able to reach. Unset means the "own document" probe is unavailable.
 - `WORKSPACE` (optional) - local workspace id (letters, digits, `_`, `-`); default `default`.
-- `CUSTOMER_CONFIG` (optional) - path of a customer config file (see below).
+- `CUSTOMER_CONFIG` (optional) - path of a customer config file (see below). The default `airlines` story names **PingAir Airlines**, from the copied shared brand packages in the server and web source trees; the `airline` alias is preserved. Other verticals keep their brands, and saved customer `cast` values still override the default.
 - `PORT` (optional) - the port, default 5250.
 
 ## Ports, and what to do if the port is taken

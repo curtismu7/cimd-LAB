@@ -1,6 +1,6 @@
 # CIMD Lab talk track
 
-Ten short beats. Each is also a presenter note. Use the arrow keys in presenter mode to step the diagram on screen. The story under each beat is told about AirGuard Airlines and its assistant, Boardwise; pick another vertical on the Stories tab to retell it.
+Ten short beats. Each is also a presenter note. Use the arrow keys in presenter mode to step the diagram on screen. The story under each beat is told about PingAir Airlines and its assistant, Boardwise; pick another vertical on the Stories tab to retell it.
 
 On the hosted copy (the MOCK modal says so), say it plainly: direction 2 is simulated by the lab's teaching server, direction 1 uses real PingFederate, and state is ephemeral, lost on restart, and kept per visitor, so Reset clears only your own workspace.
 
