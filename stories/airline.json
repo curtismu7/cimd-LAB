@@ -1,14 +1,11 @@
 {
   "schema": "cimd-lab-stories/1",
   "id": "airline",
-  "label": "AirGuard Airlines",
   "cast": {
-    "company": "AirGuard Airlines",
     "user": "Emma",
     "assistant": "Boardwise",
     "client": "Boardwise Travel Assistant",
-    "clientUrl": "https://boardwise.airguard.example/oauth/client.json",
-    "resource": "AirGuard loyalty and bookings API"
+    "clientUrl": "https://boardwise.pingair.example/oauth/client.json"
   },
   "stories": {
     "registration-problem": "{{cast.user}} asks {{cast.assistant}} to move his seat and check his miles balance. {{cast.assistant}} has never talked to the {{cast.resource}} before, and {{cast.company}} would rather not hand-register every travel assistant that a frequent flyer brings along.",

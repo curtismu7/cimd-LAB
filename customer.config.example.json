@@ -1,16 +1,16 @@
 {
-  "name": "Northern Lights Desk",
-  "tagline": "How our assistant gets into partner systems without pre-registration",
-  "accent": "#0b6b6b",
-  "vertical": "banking",
+  "name": "CIMD Lab",
+  "tagline": "Client ID metadata documents, both directions",
+  "accent": "#b3122d",
+  "vertical": "airlines",
   "vocabulary": {
     "client": "app",
     "authorizationServer": "sign-in server",
-    "assistant": "digital teller"
+    "assistant": "digital travel assistant"
   },
   "cast": {
-    "company": "Northern Lights Bank",
-    "assistant": "Aurora",
-    "clientUrl": "https://aurora.northern-lights.example/oauth/client.json"
+    "company": "PingAir Airlines",
+    "assistant": "Boardwise",
+    "clientUrl": "https://boardwise.pingair.example/oauth/client.json"
   }
 }

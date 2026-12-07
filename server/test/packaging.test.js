@@ -159,14 +159,16 @@ test('the hosted deployment names no secret and the repo carries no hosts other 
   const env = read('k8s/deployment.yaml');
   assert.doesNotMatch(env.replace(/^#.*$/gm, ''), /password|secretKeyRef|client_secret|api[_-]?key/i);
   // Test files carry hostile fixtures (private and metadata addresses) on purpose, so only shipped files are scanned.
-  // web/src/diagram-kit is vendored byte for byte and pinned by its sha256 file; its files name github.com.
-  const skip = new Set(['node_modules', '.git', 'dist', 'test', 'diagram-kit']);
+  // Only these exact vendored, pinned packages are skipped: diagram-kit files name github.com and the copied brand detector lists retired names/hosts.
+  const skip = new Set(['node_modules', '.git', 'dist', 'test']);
+  const vendoredPaths = new Set(['web/src/diagram-kit', 'server/src/brand', 'web/src/brand'].map((p) => path.join(root, ...p.split('/'))));
   const hosts = new Set();
   const where = new Map();
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (skip.has(e.name)) continue;
       const p = path.join(dir, e.name);
+      if (vendoredPaths.has(p)) continue;
       if (e.isDirectory()) walk(p);
       else if (/\.(js|jsx|json|md|ya?ml|sh|mjs|html)$/.test(e.name) && e.name !== 'package-lock.json' && !/\.test\./.test(e.name) && !/\.live\.environment\.json$/.test(e.name)) {
         for (const m of fs.readFileSync(p, 'utf8').matchAll(/https?:\/\/([a-z0-9][a-z0-9.-]*)/gi)) {
