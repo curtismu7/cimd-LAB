@@ -28,6 +28,7 @@ beforeEach(() => {
 describe('customer branding', () => {
   it('shows the configured name and tagline as text, and sets only validated colours as custom properties', async () => {
     render(<App />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Acme Desk' })).toBeInTheDocument();
     expect(screen.getByText('Our tagline <i>x</i>')).toBeInTheDocument();
     expect(document.querySelector('.tagline i')).toBeNull();
@@ -40,6 +41,7 @@ describe('customer branding', () => {
   it('ignores a colour that is not #rrggbb', async () => {
     customer.accent = 'red; background:url(x)';
     render(<App />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
     await screen.findByRole('heading', { level: 1, name: 'Acme Desk' });
     expect(document.documentElement.style.getPropertyValue('--cust-accent')).toBe('');
   });
@@ -47,6 +49,7 @@ describe('customer branding', () => {
   it('falls back to the default name when the server gives no customer', async () => {
     fetch.mockImplementation(async () => json({ mode: 'local' }));
     render(<App />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'CIMD Lab' })).toBeInTheDocument();
   });
 

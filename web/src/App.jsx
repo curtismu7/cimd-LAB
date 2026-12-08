@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, lazy, Suspense } from 'react';
+import { flushSync } from 'react-dom';
 import { api } from './api.js';
 import TopMenu, { applyFontSize } from './top-menu/TopMenu.jsx';
 import ModeToggle from './ModeToggle.jsx';
@@ -28,10 +29,13 @@ import PfSignIn from './PfSignIn.jsx';
 import AgentCompanion from './AgentCompanion.jsx';
 import RunDetailsView from './views/RunDetailsView.jsx';
 import useAgentChat from './useAgentChat.js';
+import ConsoleRunView from './ConsoleRunView.jsx';
+import { useRunDetails } from './views/runDetailsController.js';
 
 function ChatTab() { return <div className="view"><h2>CIMD lab agent</h2><p>The Stories tab retells this lab for {AIRLINE.name}, alongside its travel, banking and healthcare packs.</p><p>Use the scripted guide to run the teaching server, inspect an explicit PingFederate probe, or explore the gateway simulation.</p></div>; }
 
 export const TABS = [
+  { id: 'console', label: 'Console' },
   { id: 'chat', label: 'Agent chat', View: ChatTab },
   { id: 'details', label: 'Details', View: RunDetailsView },
   { id: 'learn', label: 'Learn', View: Learn },
@@ -58,7 +62,7 @@ function readStored(key) { try { return localStorage.getItem(key); } catch { ret
 function writeStored(key, value) { try { localStorage.setItem(key, value); } catch { /* storage may be blocked */ } }
 
 export default function App() {
-  const [tab, setTab] = useState('chat');
+  const [tab, setTab] = useState(() => { try { return new URLSearchParams(window.location.search).has('details') ? 'details' : 'console'; } catch { return 'console'; } });
   const [presenter, setPresenter] = useState(false);
   const [theme, setTheme] = useState(() => readStored('cimd-theme') ?? 'auto');
   const [fontStep, setFontStep] = useState(() => { try { const f = localStorage.getItem('cimd.font'); return ['S','M','L'].includes(f) ? f : 'M'; } catch { return 'M'; } });
@@ -169,11 +173,17 @@ export default function App() {
     const kind = next === 'h2' ? 'h2' : next === 'lab' ? 'tester' : next === 'pf' ? 'probe' : null;
     if (next === 'pf') setFreshNavigation(key => key + 1);
     setObservation(current => next === 'pf' ? { kind: 'probe', runId: null } : current?.kind === kind ? { ...current } : null);
+    if (next === 'console') {
+      const turn = chat.turns[chat.turns.length - 1];
+      setSelectedTurnId(turn?.id ?? null); setAnimatedRunId(turn?.run?.details?.runId ?? null);
+      try { sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console')); } catch { /* this page only */ }
+    }
     if (next === 'details') {
       const turn = chat.turns[chat.turns.length - 1];
       setSelectedTurnId(turn?.id ?? null);
+      // The kit's startConsoleViewOf already honors ?details=1; no URL rewrite is necessary.
       setAnimatedRunId(turn?.run?.details?.runId ?? null);
-      setDetailsRevision(key => key + 1);
+      try { sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('details')); } catch { /* this page only */ }
     }
     setTab(next);
   };
@@ -181,14 +191,18 @@ export default function App() {
     setSelectedTurnId(turn?.id ?? null);
     setAnimatedRunId(turn?.run?.details?.runId ?? null);
     setObservation(null);
-    setDetailsRevision(key => key + 1);
+    // The kit's destination switch preserves the same mounted agent and composer.
+    try { sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('details')); } catch { /* this page only */ }
     setTab('details');
   };
   const selectPendingTurn = useCallback((turnId) => {
     setSelectedTurnId(turnId);
     setAnimatedRunId(null);
   }, []);
+  const [detailsSelected, setDetailsSelected] = useState(null);
+  const run = useRunDetails({ turns: chat.turns, selectedTurnId, animatedRunId });
   const sendFromDetails = async (message) => {
+    setDetailsSelected(null);
     const answer = await chat.send(message, { onPending: selectPendingTurn, retainFailure: true });
     if (answer) {
       setSelectedTurnId(answer.turnId);
@@ -204,12 +218,14 @@ export default function App() {
     setTab({ h2: 'h2', tester: 'lab', probe: 'pf' }[next.kind] ?? 'chat');
   };
   const onTabKeyDown = (event) => {
-    const here = TABS.findIndex((t) => t.id === tab);
-    const target = { ArrowRight: (here + 1) % TABS.length, ArrowLeft: (here - 1 + TABS.length) % TABS.length, Home: 0, End: TABS.length - 1 }[event.key];
-    if (target === undefined) return;
+    const tabs = [...event.currentTarget.querySelectorAll('[role="tab"]')];
+    const target = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    const index = target === undefined ? { Home: 0, End: tabs.length - 1 }[event.key] : (tabs.indexOf(document.activeElement) + target + tabs.length) % tabs.length;
+    if (index === undefined || !tabs[index]) return;
+    const nextId = tabs[index].id.replace(/^tab-/, '');
     event.preventDefault();
-    selectTab(TABS[target].id);
-    tabRefs.current[TABS[target].id]?.focus();
+    flushSync(() => selectTab(nextId));
+    tabRefs.current[nextId]?.focus();
   };
   const changeMode = async (next) => {
     const r = await api.setMode(next);
@@ -220,9 +236,23 @@ export default function App() {
     }
   };
 
-  const Active = TABS.find((t) => t.id !== 'details' && t.id === tab)?.View ?? null;
+  const Active = tab === 'console' ? null : TABS.find((t) => t.id !== 'details' && t.id === tab)?.View ?? null;
   const agent = <AgentCompanion key={chatRevision} target={tab} mode={info?.source} onNavigate={selectTab} onFreshNavigate={() => { setObservation({ kind: 'probe', runId: null }); setTab('pf'); setFreshNavigation(key => key + 1); }} resetKey={chatResetKey} source={info?.source} chat={chat} onShowDetails={showDetails} onObserve={observe} presentationHidden={presenter} />;
-  const details = tab === 'details' ? <RunDetailsView key={`details-${detailsRevision}`} turns={chat.turns} selectedTurnId={selectedTurnId} onSend={sendFromDetails} layoutStartOver={null} onOpenChat={() => selectTab('chat')} resetKey={chatResetKey} animatedRunId={animatedRunId} /> : null;
+  const shellBar = {
+    brand: { mark: 'CI', name: customer.name },
+    mode: info && configDone && !hosted && tab !== 'h2' ? { value: info.source === 'real' ? 'real' : 'mock', onChange: changeMode, realAvailable: info.realAvailable !== false } : undefined,
+    showSignIn: !presenter && info?.source === 'real' && realAuth.checked && realAuth.available,
+    signedIn: { subject: realAuth.subject, onSignIn: () => setSignInOpen(true), onSignOut: () => { setRealAuth((x) => ({ ...x, subject: null })); setSignInOpen(false); } },
+    theme: { value: theme, onChange: setTheme }, fontSize: { value: fontStep, onChange: setFontStep },
+    present: { active: presenter, onToggle: () => setPresenter(p => !p), label: 'Presenter mode (P)' },
+    talkTrack: { active: talkOpen, onToggle: () => setTalkOpen(v => !v) },
+    help: { onClick: () => setHelpOpen(true), title: 'What this lab is, and what is simulated' },
+    onReset: !presenter ? reset : undefined,
+    extra: !presenter ? <><StoryToggle key={toggleKey} prefix={STORY_PREFIX} onChange={setStoryOn} /><ReturnLink app="cimd" variant="header" /></> : undefined,
+    children: !presenter ? <><ShelfLink /><VerifyMark id="cimd-lab" /></> : undefined,
+    postman: { repo: 'curtismu7/cimd-lab', slug: 'cimd-lab' },
+  };
+  const consoleView = <ConsoleRunView key={`console-${detailsRevision}`} chat={{ ...chat, source: info?.source }} run={{ ...run, selectedTurnId, selected: detailsSelected, onSelect: setDetailsSelected, onReplay: () => { setDetailsSelected(null); run.live.replay(); } }} shellBar={shellBar} onSend={sendFromDetails} onOpenChat={() => { try { sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console')); } catch {} setTab('console'); }} onReset={reset} resetKey={chatResetKey} destination={tab} onDestinationChange={setTab} />;
 
   const tablist = !presenter ? (
     <nav className="shell-nav" role="tablist" aria-label="Views" onKeyDown={onTabKeyDown}>
@@ -250,34 +280,15 @@ export default function App() {
 
   return (
     <div className={`app${presenter ? ' presenter' : ''}`}>
-      <header className="shell-bar">
-        <span className="shell-brand">
-          <span className="shell-brand__text">
-            <h1 className="shell-brand__name">{customer.name}</h1>
-          </span>
-        </span>
-        <span className="shell-right">
-          <span className="mode-toggle" style={{ display: "contents" }}>
-            <TopMenu
-          postman={{ repo: "curtismu7/cimd-lab", slug: "cimd-lab" }}
-            mode={info && configDone && !hosted && tab !== 'h2' ? { value: info.source === 'real' ? 'real' : 'mock', onChange: changeMode, realAvailable: info.realAvailable !== false } : undefined}
-            showSignIn={!presenter && info?.source === 'real' && realAuth.checked && realAuth.available}
-            signedIn={{ subject: realAuth.subject, onSignIn: () => setSignInOpen(true), onSignOut: () => { setRealAuth((x) => ({ ...x, subject: null })); setSignInOpen(false); } }}
-            theme={{ value: theme, onChange: setTheme }}
-            fontSize={{ value: fontStep, onChange: setFontStep }}
-            present={{ active: presenter, onToggle: () => setPresenter((p) => !p), label: 'Presenter mode (P)' }}
-            talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
-            help={{ onClick: () => setHelpOpen(true), title: 'What this lab is, and what is simulated' }}
-            onReset={!presenter ? reset : undefined}
-            extra={!presenter ? <><StoryToggle key={toggleKey} prefix={STORY_PREFIX} onChange={setStoryOn} /><ReturnLink app="cimd" variant="header" /></> : undefined}
-          >
-            {!presenter && <ShelfLink />}
-            {!presenter && <VerifyMark id="cimd-lab" />}
-          </TopMenu>
-          </span>
-        </span>
+      {tab !== 'console' && tab !== 'details' && <header className="shell-bar">
+        <span className="shell-brand"><span className="shell-brand__text"><h1 className="shell-brand__name">{customer.name}</h1></span></span>
+        <span className="shell-right"><span className="mode-toggle" style={{ display: 'contents' }}><TopMenu postman={{ repo: 'curtismu7/cimd-lab', slug: 'cimd-lab' }} {...shellBar}>
+          {!presenter && <ShelfLink />}
+          {!presenter && <VerifyMark id="cimd-lab" />}
+        </TopMenu></span></span>
         {tablist}
-      </header>
+      </header>}
+      {(tab === 'console' || tab === 'details') && tablist}
       {!presenter && info?.source === 'real' && realAuth.checked && realAuth.available && !realAuth.subject && (
         <PfSignIn open={signInOpen} onClose={() => setSignInOpen(false)} onSignedIn={(data) => { setRealAuth((x) => ({ ...x, subject: data.subject ?? null })); setSignInOpen(false); }} />
       )}
@@ -293,13 +304,14 @@ export default function App() {
           <p className="banner" role="status">Signed in as <strong>{realAuth.subject}</strong> through real PingFederate pi.flow.</p>
         )}
         <p className="sr-only" role="status">{resetNote}</p>
-        {/* No ARIA tabpanel role on <main>: axe flags role=tabpanel as not allowed for main (aria-allowed-role);
-            the tablist's aria-controls still points here by id. */}
+        {/* The persistent Console host is the active panel in either kit destination. Details lives
+            inside it, so no second #tabpanel is created and its input node survives navigation. */}
         <div className="app-workspace">
-          <main id="tabpanel" {...(presenter ? {} : { 'aria-labelledby': `tab-${tab}` })}>
-            {details ?? <Active key={tab === 'pf' && !observation ? `pf-fresh-${freshNavigation}` : tab === 'pf' && observation?.kind === 'probe' ? `${observation.runId ?? 'fresh'}-${freshNavigation}` : undefined} resetKey={resetKey} presenter={presenter} vertical={vertical} setVertical={setVertical} source={info?.source} observation={observation} onObserve={observe} />}
-          </main>
-          <div className="app-workspace-companion" hidden={presenter || tab === 'details'}>{agent}</div>
+          <div id={tab === 'console' || tab === 'details' ? 'tabpanel' : undefined} aria-labelledby={`tab-${tab}`} hidden={tab !== 'console' && tab !== 'details'}>{consoleView}</div>
+          {tab !== 'console' && tab !== 'details' && <main id="tabpanel" {...(presenter ? {} : { 'aria-labelledby': `tab-${tab}` })}>
+            <Active key={tab === 'pf' && !observation ? `pf-fresh-${freshNavigation}` : tab === 'pf' && observation?.kind === 'probe' ? `${observation.runId ?? 'fresh'}-${freshNavigation}` : undefined} resetKey={resetKey} presenter={presenter} vertical={vertical} setVertical={setVertical} source={info?.source} observation={observation} onObserve={observe} />
+          </main>}
+          <div className="app-workspace-companion" hidden={presenter || tab === 'details' || tab === 'console'}>{agent}</div>
         </div>
       </div>
       <ModeModal mode={info && configDone ? (info.source === 'real' ? 'real' : 'mock') : null} lines={{ ...MODE_LINES, mock: hosted ? MODE_LINES.hosted : MODE_LINES.mock }} suppress={storyOn} storageKey="cimd-mode" />

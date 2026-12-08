@@ -16,5 +16,8 @@ export default defineConfig({
     include: ['src/**/*.test.{js,jsx}', 'src/brand/*.test.mjs'],
     css: false,
     testTimeout: 30000,
+    // The canonical file stays byte-pinned. Only its monorepo source-tree assertion is inapplicable
+    // here; src/console-kit.pin.test.js verifies the same complete manifests against the merged commit.
+    testNamePattern: /^(?!wiring keeps every pinned Console source byte-identical)/,
   },
 });

@@ -43,16 +43,22 @@ const open = async (user, name) => { await user.click(screen.getByRole('tab', { 
 describe('app shell', () => {
   it('one shell bar holds the app name (h1), the tablist and the controls; the page below it starts with the main panel (no banner)', async () => {
     const { container } = render(<App />);
-    await screen.findByRole('heading', { name: 'Chat with the agent' });
-    expect(screen.getByRole('tab', { name: 'Agent chat', selected: true })).toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'CIMD · Client identity without secrets' });
+    expect(screen.getByRole('tab', { name: 'Console', selected: true })).toBeInTheDocument();
     const bar = container.querySelector('header.shell-bar');
-    expect(container.querySelectorAll('header')).toHaveLength(1);
-    expect(bar.querySelector('h1')).toHaveTextContent('CIMD Lab');
-    expect(bar.querySelector('.shell-brand').textContent).toBe('CIMD Lab');
-    expect(bar.querySelector('[role="tablist"]')).not.toBeNull();
-    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset the lab' }));
-    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('presenter'));
-    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('view-menu'));
+    // The pinned Console intro and its persistent Agent + Evidence layout own their own headers.
+    expect(container.querySelectorAll('header.shell-bar')).toHaveLength(1);
+    expect(bar.querySelector('.shell-brand')).toHaveAttribute('title', 'Ping Identity');
+    expect(container.querySelector('[role="tablist"]')).not.toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+    await screen.findByRole('heading', { name: 'What CIMD is' });
+    const ordinaryBar = container.querySelector('header.shell-bar');
+    expect(ordinaryBar.querySelector('h1')).toHaveTextContent('CIMD Lab');
+    expect(ordinaryBar.querySelector('[role="tablist"]')).not.toBeNull();
+    const activeBar = ordinaryBar;
+    expect(activeBar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset the lab' }));
+    expect(activeBar.querySelector('.shell-right')).toContainElement(screen.getAllByTestId('presenter').find((node) => ordinaryBar.contains(node)));
+    expect(activeBar.querySelector('.shell-right')).toContainElement(screen.getAllByTestId('view-menu').find((node) => ordinaryBar.contains(node)));
     const page = container.querySelector('.page');
     expect(page.querySelector('.banner')).toBeNull();
     expect(page.querySelector('.page-region').firstElementChild).toHaveAttribute('data-testid', 'mode');
@@ -289,8 +295,8 @@ describe('exactly one primary button per view state', () => {
     expect(primaries().map((b) => b.textContent)).toEqual(['Send']);
   });
 
-  it('every view has one primary owner: the chat\'s Send or the view\'s own action, never both', () => {
-    for (const { id } of TABS) expect([id, CHAT_LEADS.includes(id)]).toEqual([id, !viewHasOwnPrimary(id)]);
+  it('every ordinary view has one primary owner: the chat\'s Send or the view\'s own action, never both', () => {
+    for (const { id } of TABS.filter(({ id }) => !['console', 'details'].includes(id))) expect([id, CHAT_LEADS.includes(id)]).toEqual([id, !viewHasOwnPrimary(id)]);
   });
 });
 
