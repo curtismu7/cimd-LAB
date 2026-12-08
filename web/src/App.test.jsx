@@ -15,7 +15,7 @@ const json = (data, status = 200) => Promise.resolve({ ok: status < 400, status,
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url) => {
-    if (url === '/api/config') return json({ pfBase: 'https://pf.example:9031', ownClientIdConfigured: false, clientDev: { clientId: 'https://client.dev/oauth/metadata.json' } });
+    if (url === '/api/config') return json({ version: '0.1.0', pfBase: 'https://pf.example:9031', ownClientIdConfigured: false, clientDev: { clientId: 'https://client.dev/oauth/metadata.json' } });
     return json({ ok: true });
   }));
 });
@@ -105,6 +105,21 @@ describe('tabs and cross-cutting chrome', () => {
     expect(document.querySelector('.page > .banner')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
     expect(screen.getByTestId('mode')).toBeInTheDocument();
+  });
+
+  it('omits the version control while keeping the neighboring header actions', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Chat with the agent' });
+    expect(screen.queryByTestId('version')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('view-menu')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Postman' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    const sheet = within(screen.getByTestId('menu-sheet'));
+    expect(sheet.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
   });
 
   it('Reset calls POST /api/reset', async () => {
