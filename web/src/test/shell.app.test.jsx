@@ -50,7 +50,7 @@ describe('app shell', () => {
     expect(bar.querySelector('h1')).toHaveTextContent('CIMD Lab');
     expect(bar.querySelector('.shell-brand').textContent).toBe('CIMD Lab');
     expect(bar.querySelector('[role="tablist"]')).not.toBeNull();
-    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset' }));
+    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset the lab' }));
     expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('presenter'));
     expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('view-menu'));
     const page = container.querySelector('.page');

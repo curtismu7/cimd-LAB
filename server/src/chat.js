@@ -1,6 +1,7 @@
 import { DEFAULTS, evaluate } from './gateway-sim.js';
 import { runServerTests } from './tester.js';
 import { maskDeep } from './mask.js';
+import { MOCK_TABLE } from './gateway-sim-table.js';
 
 // A bounded guide to this lab, not an LLM. No visitor-provided URL or tool input is accepted: executable actions
 // use the same fixed local defaults as the existing tester and simulation tabs. Unknown prose is never a command.
@@ -14,6 +15,9 @@ export const EXAMPLES = Object.freeze([
 ]);
 
 export const MAX_PROMPT = 2000;
+export const GATEWAY_REFUSAL_PROMPT = 'Simulate CIMD gateway registration refusal';
+// The one other named simulation selection: the existing allowlist sampler, never a visitor-supplied URL.
+export const GATEWAY_REFUSAL_INPUT = Object.freeze({ ...MOCK_TABLE.scenarios.find(scenario => scenario.id === 'not-allowlisted-refuse').input });
 export class ChatRefused extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
@@ -95,14 +99,14 @@ export async function runChatAction({ source, tester, evaluator }) {
 export function gatewayChatResult(result, { source, runId = null } = {}) {
   const summary = result?.summary;
   const first = result?.attempts?.[0];
-  if (!summary || !Array.isArray(first?.steps) || !['registered', 'refused'].includes(summary.outcome) || !['cimd', 'dcr'].includes(summary.via)) {
+  if (!summary || !Array.isArray(first?.steps) || !['registered', 'refused'].includes(summary.outcome) || (summary.outcome === 'registered' ? !['cimd', 'dcr'].includes(summary.via) : summary.via !== null)) {
     return { kind: 'error', label: 'Local gateway simulation', text: 'The local simulation did not return a valid result. Nothing was registered.' };
   }
   const refused = summary.outcome === 'refused';
   return {
     kind: 'gateway', label: 'Simulated gateway · no network call', mode: source, runId, observationKind: 'h2',
     text: refused
-      ? 'The local simulation refused registration. This is the lab’s engine with its default input, not a response from a Ping gateway.'
+      ? 'The local simulation refused registration because the document URL is not allowlisted. This is the lab’s existing not-allowlisted-refuse sampler, not a response from a Ping gateway.'
       : `The local simulation registered through ${String(summary.via).toUpperCase()} using the default public example document. This is not a real gateway, real tool call, or proof of traceability on your tenant.`,
     summary: { outcome: summary.outcome, via: summary.via, reason: typeof summary.reason === 'string' ? summary.reason : null },
     steps: first.steps.slice(0, 20).map((step) => ({ title: String(step.title).slice(0, 200), label: String(step.tag).slice(0, 100), detail: String(step.detail).slice(0, 1600), ok: step.ok === true })),

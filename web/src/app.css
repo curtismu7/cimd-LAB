@@ -60,7 +60,15 @@
   .agent-chat-dock, .agent-chat-dock-host, .app-workspace-companion { grid-column: 2; }
   .agent-chat-inline { grid-column: 1 / -1; }
 }
+.cimd-details-view .evcol :is(.notice, .verdict) { width: 100%; box-sizing: border-box; }
+/* Lab integration only: the shared sequence's HTML labels must use the theme's current text colour. */
+.cimd-details-view .sq-call .ev-call,
+.cimd-details-view .sq-call .ev-call__request { color: var(--text); }
+@media (min-width: 900px) {
+  .app-workspace:has(.cimd-details-view) { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 899px) {
+  .cimd-details-view .agentcol__dock { max-height: none; }
   .agent-chat-inline { margin-top: 0.5rem; }
   .agent-chat-route-controls { display: grid; grid-template-columns: 1fr; }
   .agent-chat-route-controls button { width: 100%; }
@@ -73,7 +81,7 @@
 .app { font-size: calc(14px * var(--scale)); min-height: 100vh; padding-bottom: 48px; }
 .page { max-width: 2200px; margin: 0 auto; min-width: 0; }
 /* Running text keeps a readable line length inside the wide frame; cards, tables and JSON panes use the full width. */
-.view > p, .view section > p, .learn-panel > p, .card > p { max-width: 80ch; }
+.view > p, .view :is(section, .agentcol, .evcol) > :not(.notice, .verdict) > p, .learn-panel > p, .card > p { max-width: 80ch; }
 .app.presenter { --scale: 1.3; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* App shell (STANDALONE-UI-PATTERNS.md section 1): Core Dark bar in both themes, Ping Red gradient rule. The bar bleeds to the window edge

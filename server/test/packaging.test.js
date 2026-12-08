@@ -6,6 +6,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { checkPin as checkStoryPin } from '../../scripts/story-checkPin.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -159,16 +160,21 @@ test('the hosted deployment names no secret and the repo carries no hosts other 
   const env = read('k8s/deployment.yaml');
   assert.doesNotMatch(env.replace(/^#.*$/gm, ''), /password|secretKeyRef|client_secret|api[_-]?key/i);
   // Test files carry hostile fixtures (private and metadata addresses) on purpose, so only shipped files are scanned.
-  // Only these exact vendored, pinned packages are skipped: diagram-kit files name github.com and the copied brand detector lists retired names/hosts.
+  // Only these exact vendored, pinned packages are skipped: diagram-kit files name github.com, the Agent/Evidence and JSON packages contain specification
+  // and licence references, and the copied brand detector lists retired names/hosts. Their hash pins, not this inventory, guard their contents.
   const skip = new Set(['node_modules', '.git', 'dist', 'test']);
-  const vendoredPaths = new Set(['web/src/diagram-kit', 'server/src/brand', 'web/src/brand'].map((p) => path.join(root, ...p.split('/'))));
+  const vendoredPaths = new Set(['web/src/diagram-kit', 'web/src/agent-run', 'web/src/evidence', 'web/src/json', 'server/src/brand', 'web/src/brand'].map((p) => path.join(root, ...p.split('/'))));
   const hosts = new Set();
   const where = new Map();
+  // Only the shared Story files that ConsumerViews imports are exempt after proving their pin.
+  const storyPinned = checkStoryPin(root);
+  assert.deepEqual(storyPinned, [], 'the Story hash guard must pass before its companions are skipped');
+  const storyFiles = new Set(['autoHost.js', 'autoScript.js', 'autoStory.test.jsx', 'storyPhrases.js', 'useAutoStory.js'].map(name => `web/src/story/${name}`));
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (skip.has(e.name)) continue;
       const p = path.join(dir, e.name);
-      if (vendoredPaths.has(p)) continue;
+      if (vendoredPaths.has(p) || storyFiles.has(path.relative(root, p))) continue;
       if (e.isDirectory()) walk(p);
       else if (/\.(js|jsx|json|md|ya?ml|sh|mjs|html)$/.test(e.name) && e.name !== 'package-lock.json' && !/\.test\./.test(e.name) && !/\.live\.environment\.json$/.test(e.name)) {
         for (const m of fs.readFileSync(p, 'utf8').matchAll(/https?:\/\/([a-z0-9][a-z0-9.-]*)/gi)) {

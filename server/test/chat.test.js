@@ -51,7 +51,17 @@ test('chat primary actions invoke the actual endpoint and return labelled eviden
     const simulation = await labAnswer.json();
     assert.equal(labAnswer.status, 200);
     assert.equal(simulation.run.headline, 'Simulated gateway · no network call');
+    assert.equal(simulation.run.details.outcome, 'PERMIT');
     assert.match(simulation.reply, /not a real gateway/);
+    const refusalAnswer = await post(lab.base, '/api/chat', { message: 'Simulate CIMD gateway registration refusal' }, { cookie: cookies.join('; ') });
+    const refusal = await refusalAnswer.json();
+    assert.equal(refusalAnswer.status, 200);
+    assert.equal(refusal.run.ok, false);
+    assert.equal(refusal.run.details.outcome, 'DENY');
+    assert.equal(refusal.run.details.decision.outcome, 'DENY');
+    assert.ok(refusal.run.details.steps.some(step => step.kind === 'gateway-check' && step.verdict === 'deny' && step.check === 'not_allowlisted'));
+    assert.notDeepEqual(refusal.run.details.steps, simulation.run.details.steps);
+    assert.match(refusal.reply, /not-allowlisted-refuse sampler/);
     assert.ok(simulation.steps.every(x => x.label));
     const direct = await post(lab.base, '/api/gateway-sim/evaluate', { gatewayAdvertisesCimd: true, gatewayOffersDcr: true, clientSupportsCimd: true, clientSupportsDcr: true, allowlist: ['https://client.example/oauth/client.json'], clientIdUrl: 'https://client.example/oauth/client.json', document: 'good', onCimdFailure: 'refuse', attempts: 3 });
     const directResult = await direct.json();

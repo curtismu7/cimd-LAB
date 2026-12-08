@@ -103,7 +103,7 @@ describe('tabs and cross-cutting chrome', () => {
     expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
     await user.click(screen.getByTestId('presenter'));
     expect(document.querySelector('.page > .banner')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset the lab' })).toBeNull();
     expect(screen.getByTestId('mode')).toBeInTheDocument();
   });
 
@@ -114,8 +114,11 @@ describe('tabs and cross-cutting chrome', () => {
     expect(screen.queryByTestId('version')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
     expect(screen.getByTestId('view-menu')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Postman' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset the lab' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Postman' })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('help-menu'));
+    expect(screen.getByRole('menuitem', { name: 'Download Postman collection' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Menu' }));
     const sheet = within(screen.getByTestId('menu-sheet'));
     expect(sheet.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
@@ -125,7 +128,7 @@ describe('tabs and cross-cutting chrome', () => {
   it('Reset calls POST /api/reset', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await user.click(screen.getByRole('button', { name: 'Reset the lab' }));
     expect(fetch).toHaveBeenCalledWith('/api/reset', expect.objectContaining({ method: 'POST' }));
   });
 });
@@ -133,7 +136,7 @@ describe('tabs and cross-cutting chrome', () => {
 describe('tablist follows the ARIA tab pattern', () => {
   // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
-  const names = ['Agent chat', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
+  const names = ['Agent chat', 'Details', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
   const tab = (name) => screen.getByRole('tab', { name });
 
   it('only the selected tab is in the tab order, and the panel is labelled by it', async () => {
@@ -151,13 +154,13 @@ describe('tablist follows the ARIA tab pattern', () => {
     const user = userEvent.setup();
     render(<App />);
     tab('Agent chat').focus();
-    await user.keyboard('{ArrowRight}{ArrowRight}');
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}');
     expect(tab('PingFederate as server')).toHaveFocus();
     expect(tab('PingFederate as server')).toHaveAttribute('aria-selected', 'true');
     expect(tab('PingFederate as server')).toHaveAttribute('tabindex', '0');
     expect(tab('Learn')).toHaveAttribute('tabindex', '-1');
     expect(await screen.findByRole('heading', { name: /PingFederate as the authorization server/ })).toBeInTheDocument();
-    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}');
     expect(tab('Talk track')).toHaveFocus();
     expect(tab('Talk track')).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{ArrowRight}');

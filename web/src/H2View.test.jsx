@@ -337,7 +337,7 @@ describe('H2 2026 tab inside the app', () => {
   it('is a tab; the release claim is UNVERIFIED in the modal line and in the H2 tab own banner, also in presenter mode; Reset returns the tab to Mock', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(TABS.map((t) => t.id)).toEqual(['chat', 'learn', 'pf', 'lab', 'h2', 'stories', 'talk']);
+    expect(TABS.map((t) => t.id)).toEqual(['chat', 'details', 'learn', 'pf', 'lab', 'h2', 'stories', 'talk']);
     for (const tab of TABS) {
       await user.click(screen.getByRole('tab', { name: tab.label }));
       expect(document.querySelector('.page > .banner')).toBeNull(); // the page-wide banner is gone on every tab
@@ -353,7 +353,7 @@ describe('H2 2026 tab inside the app', () => {
     await screen.findByTestId('mock-table');
     await user.click(screen.getByRole('button', { name: /^Live/ }));
     expect(screen.getByRole('button', { name: /^Live/ })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await user.click(screen.getByRole('button', { name: 'Reset the lab' }));
     await screen.findByTestId('mock-table');
     expect(screen.getByRole('button', { name: 'Mock' })).toHaveAttribute('aria-pressed', 'true');
     // presenter mode keeps the H2 tab's own banner and the tab

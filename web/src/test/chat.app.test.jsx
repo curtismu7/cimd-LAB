@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent } from '@testing-library/react';
+import { cleanup, fireEvent, within } from '@testing-library/react';
 import App from '../App.jsx';
 import { mockRecord } from '../run-observability/fixtures.js';
 import { CLAIMS, TAGS, NOT_STATED, WHY, SLIDE, BANNER_TEXT } from '../../../server/src/gateway-sim-claims.js';
@@ -15,6 +15,8 @@ beforeEach(() => {
   sessionStorage.setItem('cimd-mode-seen-real', '1');
   globalThis.chatTries = 0;
   globalThis.uiRealMode = false;
+  globalThis.deferredDetails = null;
+  globalThis.failDetailsRequest = false;
   globalThis.fetch = vi.fn(async (url, init) => {
     const body = init?.body ? JSON.parse(init.body) : null;
     if (String(url).startsWith('/api/run-observability/')) {
@@ -30,7 +32,13 @@ beforeEach(() => {
     if (url === '/api/chat' && body?.message === 'Evidence please') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The lab refused this request.', run: { ok: false, headline: 'refused', detail: 'lab response' }, steps: [{ title: '<img src=x onerror=alert(1)>', label: 'CHECKED\u202e', detail: 'Control: \u0000 \\(not HTML\\)' }] }) };
     if (url === '/api/chat' && (body?.message === 'Show the record' || body?.message === 'Show stale record')) return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The existing tester completed.', observation: { kind: 'tester', runId: body.message === 'Show stale record' ? 'tester-000000000000' : 'tester-0123456789ab' }, run: null, steps: [] }) };
     if (url === '/api/chat' && body?.message === 'Show gateway record') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The local gateway simulation completed.', observation: { kind: 'h2', runId: 'h2-0123456789ab' }, run: null, steps: [] }) };
-  if (url === '/api/chat' && body?.message === 'Show probe record') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'PingFederate answered.', observation: { kind: 'probe', runId: 'probe-0123456789ab' }, run: null, steps: [] }) };
+    if (url === '/api/chat' && body?.message === 'Show probe record') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'PingFederate answered.', observation: { kind: 'probe', runId: 'probe-0123456789ab' }, run: null, steps: [] }) };
+    if (url === '/api/chat' && body?.message === 'Run the teaching-server tester') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The first tester run completed.', run: { ok: true, headline: 'Chosen run', details: { schema: 'cimd-run/1', kind: 'tester', source: 'mock', runId: 'tester-chosen', outcome: 'PERMIT', decision: { outcome: 'PERMIT', text: 'The selected tester run completed.' }, steps: [{ n: 1, id: 'tester-chosen-1', kind: 'authorize-decision', from: 'client', to: 'idp', title: 'Chosen tester response', label: 'GET · response', verdict: 'ok', request: { method: 'GET', url: 'http://127.0.0.1/as/authorize' }, response: { status: 200, body: { run: 'chosen' } } }] } }, steps: [] }) };
+    if (url === '/api/chat' && ['Simulate CIMD gateway registration', 'Simulate CIMD gateway registration refusal'].includes(body?.message)) {
+      if (globalThis.failDetailsRequest) return { ok: false, status: 503, headers: new Headers(), json: async () => ({ message: 'Replacement request failed.' }) };
+      if (globalThis.deferredDetails) return new Promise(resolve => { globalThis.deferredDetails.resolve = resolve; });
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The later gateway run refused registration.', run: { ok: false, headline: 'Later run', details: { schema: 'cimd-run/1', kind: 'gateway', source: 'mock', runId: 'gateway-later', outcome: 'DENY', decision: { outcome: 'DENY', text: 'The later simulated gateway run refused registration.' }, steps: [{ n: 1, id: 'gateway-later-1', kind: 'gateway-check', from: 'client', to: 'gateway', title: 'Later gateway refusal', label: 'REFUSED · simulation', verdict: 'deny', request: { method: null, url: null }, response: { status: null, body: 'refused by the simulation' } }] } }, steps: [] }) };
+    }
     if (url === '/api/chat' && body?.message === 'Slow response') return new Promise(resolve => setTimeout(() => resolve({ ok: true, status: 200, headers: new Headers(), json: async () => ({ reply: 'Late reply', run: null }) }), 150));
     if (url === '/api/chat' && body?.message === 'Try again') {
       globalThis.chatTries = (globalThis.chatTries ?? 0) + 1;
@@ -53,7 +61,9 @@ describe('CIMD Agent chat integration', () => {
     render(<App />);
     expect(screen.getByRole('tab', { name: 'Agent chat', selected: true })).toBeInTheDocument();
     expect(screen.getByText(`The Stories tab retells this lab for ${AIRLINE.name}, alongside its travel, banking and healthcare packs.`)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(7);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+      'Agent chat', 'Details', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track',
+    ]);
     expect(screen.getByTestId('chat-mode-chip')).toHaveTextContent('SIMULATED');
     expect(screen.getByTestId('chat-note')).toHaveTextContent('No LLM');
     await user.click(screen.getByRole('button', { name: 'What is CIMD?' }));
@@ -61,6 +71,7 @@ describe('CIMD Agent chat integration', () => {
     await user.click(screen.getByRole('button', { name: 'Start over' }));
     expect(screen.queryAllByTestId('chat-msg-agent')).toHaveLength(0);
     expect(screen.queryByTestId('chat-evidence')).not.toBeInTheDocument();
+    expect(globalThis.fetch.mock.calls.filter(([url]) => url === '/api/chat/meta')).toHaveLength(1);
     expect(screen.getByTestId('chat-send')).toHaveClass('primary'); // the chat tab has no other action: Send is its one primary
     await user.click(screen.getByRole('tab', { name: 'Learn' }));
     await screen.findByRole('heading', { name: 'What CIMD is' });
@@ -104,6 +115,127 @@ describe('CIMD Agent chat integration', () => {
     expect(screen.queryAllByTestId('chat-msg-agent')).toHaveLength(0);
     expect(screen.queryByText('Recovered')).not.toBeInTheDocument();
     expect(screen.getByTestId('chat-input')).toHaveValue('');
+  });
+
+  it('opens the exact run across two turns without re-executing either engine', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Run the teaching-server tester' }));
+    await user.click(await screen.findByTestId('chat-details'));
+    expect(await screen.findByTestId('verdict-banner')).toHaveTextContent('selected tester run');
+    // The full explanatory notice is readable in the content grid: its paragraph never becomes the 24px icon column.
+    expect(screen.getByTestId('engine-notice').querySelector('p')).toHaveClass('notice__body');
+    expect(document.querySelector('.agentcol__dock')).not.toBeNull();
+    expect(screen.getByTestId('row-1')).toHaveTextContent('Chosen tester response');
+    expect(screen.getAllByRole('tab')).toHaveLength(8);
+    await user.click(screen.getByRole('tab', { name: 'Agent chat' }));
+    await user.type(screen.getByTestId('chat-input'), 'Simulate CIMD gateway registration');
+    await user.click(screen.getByTestId('chat-send'));
+    await user.click(await within(await screen.findByRole('region', { name: 'Evidence for: Simulate CIMD gateway registration' })).findByTestId('chat-details'));
+    expect(await screen.findByTestId('verdict-banner')).toHaveTextContent('REFUSED');
+    expect(screen.getByTestId('row-1')).toHaveTextContent('Later gateway refusal');
+    const prompts = globalThis.fetch.mock.calls.filter(([url]) => url === '/api/chat').map(([, init]) => JSON.parse(init.body).message);
+    expect(prompts).toEqual(['Run the teaching-server tester', 'Simulate CIMD gateway registration']);
+  });
+
+  it('keeps the previous run out of Details while a composer replacement is pending and after it fails', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Run the teaching-server tester' }));
+    await user.click(await screen.findByTestId('chat-details'));
+    expect(document.querySelector('.cimd-details-view')).toHaveAttribute('data-run-id', 'tester-chosen');
+
+    globalThis.deferredDetails = {};
+    await user.type(document.getElementById('cimd-details-composer'), 'Simulate CIMD gateway registration{enter}');
+    await waitFor(() => expect(document.querySelector('.cimd-details-view')).toHaveAttribute('data-run-id', ''));
+    expect(await screen.findByTestId('details-no-run')).toHaveTextContent('waiting');
+    expect(document.querySelector('.cimd-details-view')).toHaveAttribute('data-run-id', '');
+    expect(screen.queryByTestId('verdict-banner')).toBeNull();
+    expect(screen.queryByText('Chosen tester response')).toBeNull();
+    const [, pendingRequest] = globalThis.fetch.mock.calls.findLast(([url, init]) => url === '/api/chat');
+    expect(pendingRequest.signal.aborted).toBe(false);
+    globalThis.deferredDetails.resolve({ ok: true, status: 200, headers: new Headers(), json: async () => ({ reply: 'The later gateway run refused registration.', run: { ok: false, details: { kind: 'gateway', source: 'mock', runId: 'gateway-later', outcome: 'DENY', decision: { outcome: 'DENY', text: 'Refused by the simulation.' }, steps: [] } } }) });
+    expect(await screen.findByTestId('verdict-banner')).toHaveTextContent('REFUSED');
+    expect(document.querySelector('.cimd-details-view')).toHaveAttribute('data-run-id', 'gateway-later');
+
+    globalThis.deferredDetails = {};
+    await user.type(document.getElementById('cimd-details-composer'), 'Simulate CIMD gateway registration{enter}');
+    await waitFor(() => expect(document.querySelector('.cimd-details-view')).toHaveAttribute('data-run-id', ''));
+    expect(await screen.findByTestId('details-no-run')).toHaveTextContent('waiting');
+    globalThis.deferredDetails.resolve({ ok: false, status: 503, headers: new Headers(), json: async () => ({ message: 'Replacement request failed.' }) });
+    expect(await screen.findByText('Replacement request failed.')).toBeInTheDocument();
+    expect(screen.queryByText('Refused by the simulation.')).toBeNull();
+    expect(screen.getByTestId('details-no-run')).toHaveTextContent('waiting');
+  });
+
+  it('keeps the pending turn selected for a Details chip and does not expose the old run after failure', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Run the teaching-server tester' }));
+    await user.click(await screen.findByTestId('chat-details'));
+    globalThis.deferredDetails = {};
+    await user.click(screen.getByRole('button', { name: 'Simulate CIMD gateway registration refusal' }));
+    await waitFor(() => expect(document.querySelector('.cimd-details-view')).toHaveAttribute('data-run-id', ''));
+    expect(await screen.findByTestId('details-no-run')).toHaveTextContent('waiting');
+    expect(screen.queryByTestId('verdict-banner')).toBeNull();
+    globalThis.deferredDetails.resolve({ ok: false, status: 503, headers: new Headers(), json: async () => ({ message: 'Replacement request failed.' }) });
+    expect(await screen.findByText('Replacement request failed.')).toBeInTheDocument();
+    expect(screen.queryByText('The selected tester run completed.')).toBeNull();
+    expect(screen.getByTestId('details-no-run')).toHaveTextContent('waiting');
+  });
+
+  it('preserves Details turns and its pending request after failed Reset, then clears both after successful Reset', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Run the teaching-server tester' }));
+    await user.click(await screen.findByTestId('chat-details'));
+    globalThis.deferredDetails = {};
+    await user.click(screen.getByRole('button', { name: 'Simulate CIMD gateway registration refusal' }));
+    await screen.findByLabelText('Working on it…');
+    const [, pendingRequest] = globalThis.fetch.mock.calls.findLast(([url, init]) => url === '/api/chat');
+
+    const ordinaryFetch = globalThis.fetch.getMockImplementation();
+    let resetOk = false;
+    globalThis.fetch.mockImplementation((url, init) => url === '/api/reset'
+      ? { ok: resetOk, status: resetOk ? 200 : 503, headers: new Headers(), json: async () => ({}) }
+      : ordinaryFetch(url, init));
+    await user.click(screen.getByTestId('reset'));
+    expect(await screen.findByText('Diagram positions restored; the server reset call failed.')).toBeInTheDocument();
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The first tester run completed.');
+    expect(screen.getByLabelText('Working on it…')).toBeInTheDocument();
+    expect(document.querySelector('.cimd-details-view')).toHaveAttribute('data-run-id', '');
+    expect(screen.queryByTestId('verdict-banner')).toBeNull();
+    expect(screen.queryByText('Chosen tester response')).toBeNull();
+    expect(pendingRequest.signal.aborted).toBe(false);
+
+    globalThis.deferredDetails.resolve({ ok: true, status: 200, headers: new Headers(), json: async () => ({ reply: 'The replacement completed.', run: { ok: false, details: { kind: 'gateway', runId: 'gateway-later', decision: { outcome: 'DENY', text: 'Refused by the simulation.' }, steps: [] } } }) });
+    expect(await screen.findByTestId('verdict-banner')).toHaveTextContent('REFUSED');
+    resetOk = true;
+    await user.click(screen.getByTestId('reset'));
+    expect(await screen.findByText('Reset: server state cleared and diagram positions restored.')).toBeInTheDocument();
+    expect(screen.queryByTestId('turn-answer-text')).toBeNull();
+    expect(screen.getByTestId('details-no-run')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Agent chat' }));
+    expect(screen.queryAllByTestId('chat-msg-agent')).toHaveLength(0);
+  });
+
+  it('keeps Details empty for an explanatory answer and clears Run evidence on Reset', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Run the teaching-server tester' }));
+    await user.type(screen.getByTestId('chat-input'), 'What is CIMD?');
+    await user.click(screen.getByTestId('chat-send'));
+    await screen.findByText('CIMD is an Internet-Draft, not an RFC.');
+    await user.click(screen.getByRole('tab', { name: 'Details' }));
+
+    expect(await screen.findByTestId('details-no-run')).toHaveTextContent('explanatory answer');
+    expect(screen.queryByTestId('verdict-banner')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Agent chat' }));
+    await user.click(screen.getAllByTestId('chat-details')[0]);
+    expect(await screen.findByTestId('verdict-banner')).toHaveTextContent('ALLOWED');
+    await user.click(screen.getByTestId('reset'));
+    expect(await screen.findByTestId('details-no-run')).toBeInTheDocument();
+    expect(screen.queryByTestId('verdict-banner')).toBeNull();
   });
 
   it('lets the pinned panel serialize duplicate Send events while its request is in flight', async () => {
