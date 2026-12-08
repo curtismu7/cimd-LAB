@@ -228,7 +228,6 @@ export default function App() {
             present={{ active: presenter, onToggle: () => setPresenter((p) => !p), label: 'Presenter mode (P)' }}
             talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
             help={{ onClick: () => setHelpOpen(true), title: 'What this lab is, and what is simulated' }}
-            version={config?.version || null}
             onReset={!presenter ? reset : undefined}
             extra={!presenter ? <><StoryToggle key={toggleKey} prefix={STORY_PREFIX} onChange={setStoryOn} /><ReturnLink app="cimd" variant="header" /></> : undefined}
           >
