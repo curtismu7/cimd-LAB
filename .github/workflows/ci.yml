@@ -25,6 +25,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - name: Check out the merged Console kit at the pinned revision
+        uses: actions/checkout@v5
+        with:
+          repository: curtismu7/AI-DEMO-Standalone
+          ref: a50e01ad9ef98af8a0b62e83e68bd1a193bebedd
+          path: console-source
       - uses: actions/setup-node@v5
         with:
           node-version: 26
@@ -37,6 +43,8 @@ jobs:
             timeout 120 node --test --test-timeout=30000 --test-reporter=spec "$f" || { echo "STUCK OR FAILED: $f"; exit 1; }
           done
       - name: web tests
+        env:
+          CIMD_CONSOLE_SOURCE: ${{ github.workspace }}/console-source
         run: cd web && npx vitest run
       - run: STANDALONE_UI_CANONICAL_URL=https://raw.githubusercontent.com/curtismu7/AI-DEMO-Standalone/main/shared/standalone-ui.css bash scripts/check-ui-standard.sh
       - name: SE manifests render (dry run, no cluster)

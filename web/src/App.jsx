@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, lazy, Suspense } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, lazy, Suspense } from 'react';
 import { api } from './api.js';
-import TopMenu, { applyFontSize } from './top-menu/TopMenu.jsx';
-import ModeToggle from './ModeToggle.jsx';
-import StoryToggle, { storyKey } from './story/StoryToggle.jsx';
+import { applyFontSize } from './console-shell/TopMenu.jsx';
+import { storyKey, readView } from './story/StoryToggle.jsx';
+import { returnLinkFor } from './return-link/returnTargets.js';
+import ShellBar from './console-shell/ShellBar.jsx';
 import { StoryBoundary } from './StoryBoundary.jsx';
 
 // Story mode is loaded only when the viewer switches it on, so the page in Demo mode does not pay for it.
@@ -18,19 +19,15 @@ import HelpDialog from "./help-dialog/HelpDialog.jsx";
 import { HELP_SECTIONS } from "./helpContent";
 import Stories from './views/Stories.jsx';
 import H2View from './views/H2View.jsx';
-import ShelfLink from "./components/ShelfLink.jsx";
 import VerifyMark from "./components/VerifyMark.jsx";
-import { AIRLINE } from './brand/airlineBrand.js';
 // Opened from Customer Agent LAB (UC43 routes here): strip + header Back only; no tab or vertical is preselected.
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
 import PfSignIn from './PfSignIn.jsx';
-import AgentCompanion from './AgentCompanion.jsx';
-
-function ChatTab() { return <div className="view"><h2>CIMD lab agent</h2><p>The Stories tab retells this lab for {AIRLINE.name}, alongside its travel, banking and healthcare packs.</p><p>Use the scripted guide to run the teaching server, inspect an explicit PingFederate probe, or explore the gateway simulation.</p></div>; }
+import AgentConsole from './AgentConsole.jsx';
 
 export const TABS = [
-  { id: 'chat', label: 'Agent chat', View: ChatTab },
+  { id: 'chat', label: 'Agent Console', View: AgentConsole },
   { id: 'learn', label: 'Learn', View: Learn },
   { id: 'pf', label: 'PingFederate as server', View: PfView },
   { id: 'lab', label: 'Lab as server', View: LabView },
@@ -60,10 +57,11 @@ export default function App() {
   const [theme, setTheme] = useState(() => readStored('cimd-theme') ?? 'auto');
   const [fontStep, setFontStep] = useState(() => { try { const f = localStorage.getItem('cimd.font'); return ['S','M','L'].includes(f) ? f : 'M'; } catch { return 'M'; } });
   const [resetKey, setResetKey] = useState(0);
-  const [chatResetKey, setChatResetKey] = useState(0);
   const [observation, setObservation] = useState(null);
   const [freshNavigation, setFreshNavigation] = useState(0);
-  const [chatRevision, setChatRevision] = useState(0);
+  const [consoleResetKey, setConsoleResetKey] = useState(0);
+  const [consoleHeader, setConsoleHeader] = useState(null);
+  const onConsoleHeader = useCallback((_view, extra) => setConsoleHeader(extra), []);
   const [resetNote, setResetNote] = useState('');
   const [hosted, setHosted] = useState(false);
   const [configDone, setConfigDone] = useState(false); // hosted is only known once /api/config has answered
@@ -75,8 +73,7 @@ export default function App() {
   const [vertical, setVertical] = useState(null);
   const [talkOpen, setTalkOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [storyOn, setStoryOn] = useState(false);
-  const [toggleKey, setToggleKey] = useState(0);
+  const [storyOn, setStoryOn] = useState(() => readView(STORY_PREFIX) === 'story');
   const { story: talkStory } = useStory(vertical);
   const talkSteps = (() => {
     if (!talkStory) return [];
@@ -85,7 +82,6 @@ export default function App() {
     for (const t of talkStory.talkTrack ?? []) { n += 1; steps.push({ id: `t${n}`, title: t.title ?? 'Step', say: t.say ?? t }); }
     return steps;
   })();
-  const tabRefs = useRef({});
 
   useEffect(() => {
     let live = true;
@@ -122,6 +118,8 @@ export default function App() {
   }, [theme]);
   useEffect(() => { applyFontSize(fontStep); try { localStorage.setItem('cimd.font', fontStep); } catch {} }, [fontStep]);
 
+  // CIMD owns the one shell header across Console, Details and ordinary workflow pages.
+
   // P toggles presenter mode, Esc leaves it. Keys with a modifier (browser and OS shortcuts), auto-repeat, and keys typed into a field or a
   // composition are ignored, so typing "p" in the client_id box never switches the page.
   useEffect(() => {
@@ -141,7 +139,7 @@ export default function App() {
     const r = await api.reset();
     setResetKey((k) => k + 1);
     // A failed server reset restores diagrams only; do not discard an otherwise usable conversation.
-    if (r.ok) { setChatRevision((key) => key + 1); setChatResetKey((key) => key + 1); }
+    if (r.ok) setConsoleResetKey((key) => key + 1);
     setResetNote(r.ok ? 'Reset: server state cleared and diagram positions restored.' : 'Diagram positions restored; the server reset call failed.');
     try { window.dispatchEvent(new CustomEvent('cimd:reset')); } catch { /* no window events */ }
   };
@@ -149,7 +147,7 @@ export default function App() {
   const leaveStory = () => {
     writeStored(storyKey(STORY_PREFIX), 'demo');
     try { const u = new URL(window.location.href); if (u.searchParams.has('story')) { u.searchParams.delete('story'); window.history.replaceState(null, '', u); } } catch { /* no address to tidy */ }
-    setToggleKey((k) => k + 1);
+    setStoryOn(false);
   };
   // A run-id handoff is one shot. Opening its target keeps it for the target's mount; any other tab
   // consumes it instead of later applying a tester id to the gateway, or an old run to a new visit.
@@ -159,19 +157,11 @@ export default function App() {
     setObservation(current => next === 'pf' ? { kind: 'probe', runId: null } : current?.kind === kind ? { ...current } : null);
     setTab(next);
   };
-  // ARIA tab pattern: one tab in the tab order, arrows/Home/End move focus and select.
   const observe = (next) => {
     setObservation(next ? { ...next } : null);
     setTab({ h2: 'h2', tester: 'lab', probe: 'pf' }[next.kind] ?? 'chat');
   };
-  const onTabKeyDown = (event) => {
-    const here = TABS.findIndex((t) => t.id === tab);
-    const target = { ArrowRight: (here + 1) % TABS.length, ArrowLeft: (here - 1 + TABS.length) % TABS.length, Home: 0, End: TABS.length - 1 }[event.key];
-    if (target === undefined) return;
-    event.preventDefault();
-    selectTab(TABS[target].id);
-    tabRefs.current[TABS[target].id]?.focus();
-  };
+  const Active = TABS.find((t) => t.id === tab).View;
   const changeMode = async (next) => {
     const r = await api.setMode(next);
     if (r.ok) {
@@ -181,69 +171,64 @@ export default function App() {
     }
   };
 
-  const Active = TABS.find((t) => t.id === tab).View;
-  const agent = <AgentCompanion key={chatRevision} target={tab} mode={info?.source} onNavigate={selectTab} onFreshNavigate={() => { setObservation({ kind: 'probe', runId: null }); setTab('pf'); setFreshNavigation(key => key + 1); }} resetKey={chatResetKey} source={info?.source} onObserve={observe} presentationHidden={presenter} />;
-
-  const tablist = !presenter ? (
-    <nav className="shell-nav" role="tablist" aria-label="Views" onKeyDown={onTabKeyDown}>
-      {TABS.map((t) => (
-        <button
-          key={t.id}
-          ref={(node) => { tabRefs.current[t.id] = node; }}
-          id={`tab-${t.id}`}
-          type="button"
-          role="tab"
-          aria-selected={tab === t.id}
-          aria-controls="tabpanel"
-          tabIndex={tab === t.id ? 0 : -1}
-          onClick={() => selectTab(t.id)}
-        >{t.label}</button>
-      ))}
-    </nav>
-  ) : (
-    <nav className="shell-nav presenter-tabs" aria-label="Views">
-      {TABS.map((t) => (
-        <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => selectTab(t.id)}>{t.label}</button>
-      ))}
-    </nav>
-  );
+  const shellBar = {
+    brand: { mark: 'CG', name: customer.name },
+    postman: { repo: 'curtismu7/cimd-lab', slug: 'cimd-lab' },
+    mode: info && configDone && !hosted && tab !== 'h2' ? { value: info.source === 'real' ? 'real' : 'mock', onChange: changeMode, realAvailable: info.realAvailable !== false } : undefined,
+    showSignIn: !presenter && info?.source === 'real' && realAuth.checked && realAuth.available,
+    signedIn: { subject: realAuth.subject, onSignIn: () => setSignInOpen(true), onSignOut: () => { setRealAuth((x) => ({ ...x, subject: null })); setSignInOpen(false); } },
+    theme: { value: theme, onChange: setTheme },
+    fontSize: { value: fontStep, onChange: setFontStep },
+    present: { active: presenter, onToggle: () => setPresenter((p) => !p), label: 'Presenter mode (P)' },
+    talkTrack: { active: talkOpen, onToggle: () => setTalkOpen((v) => !v) },
+    help: { onClick: () => setHelpOpen(true), title: 'What this lab is, and what is simulated' },
+    onReset: !presenter ? reset : undefined,
+    demoStory: { value: storyOn ? 'story' : 'demo', onChange: next => { writeStored(storyKey(STORY_PREFIX), next); setStoryOn(next === 'story'); } },
+    returnTo: !presenter ? returnLinkFor('cimd') : null,
+    shelf: true,
+    extra: !presenter ? {
+      node: <><VerifyMark id="cimd-lab" />{tab === 'chat' ? consoleHeader?.node : null}</>,
+      sheet: <><VerifyMark id="cimd-lab" />{tab === 'chat' ? consoleHeader?.sheet : null}</>,
+    } : undefined,
+    nav: { items: TABS, current: tab, onSelect: selectTab },
+  };
+  const consoleHome = useRef(null);
+  const workflowSlot = useRef(null);
+  const agentHost = useRef(null);
+  const workflowChat = tab === 'stories' || tab === 'talk';
+  useLayoutEffect(() => {
+    const host = agentHost.current;
+    if (!host) return;
+    const target = tab === 'chat' ? consoleHome.current?.querySelector('[data-testid="ca-agent-slot"]') : workflowChat ? workflowSlot.current : consoleHome.current;
+    target?.append(host);
+    host.style.display = target && !presenter && (tab === 'chat' || workflowChat) ? 'contents' : 'none';
+    if (target && !presenter && (tab === 'chat' || workflowChat)) host.removeAttribute('aria-hidden');
+    else host.setAttribute('aria-hidden', 'true');
+  }, [tab, workflowChat, presenter]);
+  const placeAgent = ({ host }) => {
+    agentHost.current = host;
+    if (!host) return;
+    const target = tab === 'chat' ? consoleHome.current?.querySelector('[data-testid="ca-agent-slot"]') : workflowChat ? workflowSlot.current : consoleHome.current;
+    target?.append(host);
+    host.style.display = target && !presenter && (tab === 'chat' || workflowChat) ? 'contents' : 'none';
+    if (target && !presenter && (tab === 'chat' || workflowChat)) host.removeAttribute('aria-hidden');
+    else host.setAttribute('aria-hidden', 'true');
+  };
+  const consolePage = <AgentConsole agentSlotRef={placeAgent} agentLocation={tab} hideAgent={tab !== 'chat' && !workflowChat} resetKey={consoleResetKey} source={info?.source} onNavigate={selectTab} onObserve={observe} onViewChange={onConsoleHeader} resetMessage={resetNote} />;
 
   return (
     <div className={`app${presenter ? ' presenter' : ''}`}>
-      <header className="shell-bar">
-        <span className="shell-brand">
-          <span className="shell-brand__text">
-            <h1 className="shell-brand__name">{customer.name}</h1>
-          </span>
-        </span>
-        <span className="shell-right">
-          <span className="mode-toggle" style={{ display: "contents" }}>
-            <TopMenu
-          postman={{ repo: "curtismu7/cimd-lab", slug: "cimd-lab" }}
-            mode={info && configDone && !hosted && tab !== 'h2' ? { value: info.source === 'real' ? 'real' : 'mock', onChange: changeMode, realAvailable: info.realAvailable !== false } : undefined}
-            showSignIn={!presenter && info?.source === 'real' && realAuth.checked && realAuth.available}
-            signedIn={{ subject: realAuth.subject, onSignIn: () => setSignInOpen(true), onSignOut: () => { setRealAuth((x) => ({ ...x, subject: null })); setSignInOpen(false); } }}
-            theme={{ value: theme, onChange: setTheme }}
-            fontSize={{ value: fontStep, onChange: setFontStep }}
-            present={{ active: presenter, onToggle: () => setPresenter((p) => !p), label: 'Presenter mode (P)' }}
-            talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
-            help={{ onClick: () => setHelpOpen(true), title: 'What this lab is, and what is simulated' }}
-            onReset={!presenter ? reset : undefined}
-            extra={!presenter ? <><StoryToggle key={toggleKey} prefix={STORY_PREFIX} onChange={setStoryOn} /><ReturnLink app="cimd" variant="header" /></> : undefined}
-          >
-            {!presenter && <ShelfLink />}
-            {!presenter && <VerifyMark id="cimd-lab" />}
-          </TopMenu>
-          </span>
-        </span>
-        {tablist}
-      </header>
+      <ShellBar {...shellBar} />
+      <div className={tab === 'chat' ? 'console-shell-page' : 'workflow-agent'} hidden={tab !== 'chat' && !workflowChat}>
+        {tab === 'chat' && <ReturnLink app="cimd" />}
+        <div ref={consoleHome}>{consolePage}</div>
+      </div>
       {!presenter && info?.source === 'real' && realAuth.checked && realAuth.available && !realAuth.subject && (
         <PfSignIn open={signInOpen} onClose={() => setSignInOpen(false)} onSignedIn={(data) => { setRealAuth((x) => ({ ...x, subject: data.subject ?? null })); setSignInOpen(false); }} />
       )}
       {/* aria-label turns the page div into a landmark for the mode line and tagline (axe "region");
           the <main> inside stays top-level, so use a generic region, not a second main. */}
-      <div className="page">
+      {tab !== 'chat' && <div className="page">
         <div role="region" aria-label="CIMD Lab content" className="page-region">
           <ReturnLink app="cimd" />
           <p className="mode" data-testid="mode">{tab === 'h2' ? MODE_H2 : MODE_PF}</p>
@@ -253,15 +238,14 @@ export default function App() {
           <p className="banner" role="status">Signed in as <strong>{realAuth.subject}</strong> through real PingFederate pi.flow.</p>
         )}
         <p className="sr-only" role="status">{resetNote}</p>
-        {/* No ARIA tabpanel role on <main>: axe flags role=tabpanel as not allowed for main (aria-allowed-role);
-            the tablist's aria-controls still points here by id. */}
+        {/* The labelled main is a navigated page, not a tabpanel; the shell's links use aria-current="page". */}
         <div className="app-workspace">
-          <main id="tabpanel" {...(presenter ? {} : { 'aria-labelledby': `tab-${tab}` })}>
+          <main aria-label={TABS.find(item => item.id === tab).label}>
             <Active key={tab === 'pf' && !observation ? `pf-fresh-${freshNavigation}` : tab === 'pf' && observation?.kind === 'probe' ? `${observation.runId ?? 'fresh'}-${freshNavigation}` : undefined} resetKey={resetKey} presenter={presenter} vertical={vertical} setVertical={setVertical} source={info?.source} observation={observation} onObserve={observe} />
           </main>
-          <div className="app-workspace-companion" hidden={presenter}>{agent}</div>
+          <aside aria-label="Agent chat companion" hidden={!workflowChat || presenter} ref={workflowSlot} />
         </div>
-      </div>
+      </div>}
       <ModeModal mode={info && configDone ? (info.source === 'real' ? 'real' : 'mock') : null} lines={{ ...MODE_LINES, mock: hosted ? MODE_LINES.hosted : MODE_LINES.mock }} suppress={storyOn} storageKey="cimd-mode" />
       <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={talkSteps} />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl='https://github.com/curtismu7/cimd-LAB#readme' />

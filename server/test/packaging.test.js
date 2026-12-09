@@ -161,7 +161,7 @@ test('the hosted deployment names no secret and the repo carries no hosts other 
   // Test files carry hostile fixtures (private and metadata addresses) on purpose, so only shipped files are scanned.
   // Only these exact vendored, pinned packages are skipped: diagram-kit files name github.com and the copied brand detector lists retired names/hosts.
   const skip = new Set(['node_modules', '.git', 'dist', 'test']);
-  const vendoredPaths = new Set(['web/src/diagram-kit', 'server/src/brand', 'web/src/brand'].map((p) => path.join(root, ...p.split('/'))));
+  const vendoredPaths = new Set(['web/src/diagram-kit', 'web/src/agent-run', 'web/src/evidence', 'web/src/console-shell', 'web/src/console-story', 'web/src/error-boundary', 'server/src/brand', 'web/src/brand'].map((p) => path.join(root, ...p.split('/'))));
   const hosts = new Set();
   const where = new Map();
   const walk = (dir) => {

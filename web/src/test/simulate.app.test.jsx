@@ -42,7 +42,7 @@ describe('Simulate really starts the diagram, primary or plain', () => {
   it('Learn: the primary Simulate (children function) starts the diagram', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'Learn' }));
+    await user.click(screen.getByRole('link', { name: 'Learn' }));
     await screen.findByRole('heading', { name: 'What CIMD is' });
     await user.click(screen.getByRole('tab', { name: 'DCR versus CIMD' }));
     expect(screen.getByRole('button', { name: 'Simulate' })).toHaveClass('primary');
@@ -52,7 +52,7 @@ describe('Simulate really starts the diagram, primary or plain', () => {
   it('H2 Mock: the primary Simulate (children function) starts the diagram', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
+    await user.click(screen.getByRole('link', { name: 'CIMD on the MCP gateway' }));
     await screen.findByTestId('mock-table');
     expect(screen.getByRole('button', { name: 'Simulate' })).toHaveClass('primary');
     await expectSimulateStartsTheDiagram(user, 'gateway-cimd-preference');
@@ -61,7 +61,7 @@ describe('Simulate really starts the diagram, primary or plain', () => {
   it('H2 Live: Evaluate is the one primary, Simulate is plain and still starts the diagram', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
+    await user.click(screen.getByRole('link', { name: 'CIMD on the MCP gateway' }));
     await screen.findByTestId('mock-table');
     await user.click(screen.getByRole('button', { name: /^Live/ }));
     expect(primaries().map((b) => b.textContent)).toEqual(['Evaluate']);
@@ -73,10 +73,10 @@ describe('Simulate really starts the diagram, primary or plain', () => {
   it('PingFederate as server and Lab as server: the plain Simulate starts the diagram', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'PingFederate as server' }));
+    await user.click(screen.getByRole('link', { name: 'PingFederate as server' }));
     await screen.findByRole('heading', { name: /PingFederate as the authorization server/ });
     await expectSimulateStartsTheDiagram(user, 'cimd-pf-server-flow');
-    await user.click(screen.getByRole('tab', { name: 'Lab as server' }));
+    await user.click(screen.getByRole('link', { name: 'Lab as server' }));
     await screen.findByRole('heading', { name: /The lab as the authorization server/ });
     await expectSimulateStartsTheDiagram(user, 'cimd-lab-server-flow');
   });

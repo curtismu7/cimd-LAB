@@ -119,13 +119,13 @@ describe('story host', () => {
   });
 
   it('switchTab clicks the page tab only when it is not already selected', () => {
-    document.body.innerHTML = '<nav role="tablist"><button id="tab-learn" aria-selected="true">Learn</button><button id="tab-lab" aria-selected="false">Lab</button></nav>';
+    document.body.innerHTML = '<nav aria-label="Lab sections"><a data-testid="nav-learn" aria-current="page">Learn</a><a data-testid="nav-lab">Lab</a></nav>';
     const host = createHost();
     host.switchTab('learn');
-    const lab = document.getElementById('tab-lab');
-    lab.addEventListener('click', () => lab.setAttribute('aria-selected', 'true'));
+    const lab = document.querySelector('[data-testid="nav-lab"]');
+    lab.addEventListener('click', () => lab.setAttribute('aria-current', 'page'));
     host.switchTab('lab');
-    expect(lab.getAttribute('aria-selected')).toBe('true');
+    expect(lab.getAttribute('aria-current')).toBe('page');
     host.dispose();
   });
 });
@@ -231,9 +231,9 @@ describe('Learn tabs with the real App and Story engine', () => {
       return { ok: true, status: 200, json: async () => ({}) };
     }));
     const { unmount } = render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'Learn' }));
+    await user.click(screen.getByRole('link', { name: 'Learn' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Sources' })).toBeInTheDocument());
-    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
+    await user.click(screen.getByRole('link', { name: 'CIMD on the MCP gateway' }));
     const caps = await fetchStory();
     const host = createHost({ settleMs: 0 });
     const overlay = createOverlay();
