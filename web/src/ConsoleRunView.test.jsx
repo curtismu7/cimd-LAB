@@ -3,11 +3,31 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import ConsoleRunView from './ConsoleRunView.jsx';
+import { buildRun } from '../../server/src/runSteps.js';
 import { useRevealedHops } from './agent-run/useRevealedHops.js';
 
 afterEach(cleanup);
 
 const shellBar = { brand: { mark: 'CI', name: 'CIMD Lab' } };
+
+function ExplicitDecision() {
+  const active = buildRun({
+    kind: 'tester', source: 'mock', runId: 'permit-with-expected-refusal',
+    data: { passed: 1, total: 1, results: [{ id: 'full-flow', pass: true, title: 'Expected replay refusal', expected: 'refused', trace: [{ request: { method: 'POST', url: 'http://127.0.0.1/as/token' }, response: { status: 400, body: { error: 'invalid_grant' } } }] }] },
+  });
+  const hops = active.steps;
+  const live = useRevealedHops({ hops, runKey: active.runId });
+  return <ConsoleRunView chat={{ turns: [], busy: false, guideEnabled: true, source: 'mock' }} shellBar={shellBar}
+    run={{ active, hops, live, selected: null, selectedTurnId: null }}
+    destination="console" onSend={async () => null} />;
+}
+
+it('the wired active overall PERMIT outranks its expected refused hop', () => {
+  render(<ExplicitDecision />);
+  expect(screen.getByTestId('console-progress-status')).toHaveAttribute('data-state', 'complete');
+  expect(screen.getByTestId('console-progress-status')).toHaveTextContent('Run complete');
+  expect(screen.getByTestId('console-trace-1')).toBeInTheDocument();
+});
 
 function PendingPicker({ onResolve, onSend }) {
   const [enabled, setEnabled] = useState(false);

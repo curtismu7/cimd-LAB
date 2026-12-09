@@ -1,7 +1,5 @@
-// Owner screenshot corrections, 2026-12-08. The .fails cases are deliberate reproductions of the
-// pinned-kit defects listed in docs/FINAL-UI-CONVERSION.md under Standard gaps. They must turn into
-// ordinary passing regressions when the canonical kit supplies the behavior; this lab does not
-// patch its pin or weaken these assertions to hide them.
+// Owner screenshot corrections, 2026-12-08. Canonical 70793b70 converted the three original
+// expected-fail kit reproductions into ordinary regressions; the byte pin remains unpatched.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
@@ -50,7 +48,7 @@ const tester = buildRun({
   },
 });
 const live = { shown: tester.steps, done: true, playing: false };
-const run = { hops: tester.steps, shown: tester.steps, outcome: tester.outcome, live, selected: null, onSelect: () => {}, JsonView: ({ value }) => <pre>{JSON.stringify(value)}</pre>, mode: 'mock', runKey: tester.runId };
+const run = { hops: tester.steps, shown: tester.steps, decision: { outcome: tester.outcome }, live, selected: null, onSelect: () => {}, JsonView: ({ value }) => <pre>{JSON.stringify(value)}</pre>, mode: 'mock', runKey: tester.runId };
 const shellBar = { brand: { mark: 'CI', name: 'CIMD Lab' } };
 const props = {
   labId: '/cimd-readability/', prompts: [], busy: false, onAsk: () => {}, onFill: () => {}, shellBar,
@@ -59,23 +57,21 @@ const props = {
   details: (slot) => <main data-testid="readability-details">{slot}</main>, run,
 };
 
-it('KIT GAP: grouped graph edges must replace repeated identical tester arcs without dropping evidence', { fails: ['TopologyView', 'ConsoleViews'] }, () => {
-  // Existing diagram documents describe actors and grouping, not additional protocol evidence.
-  // All six repeated arrows/labels still come from TopologyView.jsx:341-371, not these three edges.
+it('canonical Console groups repeated tester arcs into one readable corridor without dropping evidence', () => {
+  // The ordinary CIMD Console uses the default run-derived flow, not a supplied geometry graph.
   const hops = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, from: 'client', to: 'authorization-server', kind: 'authorize-decision', verdict: i < 2 ? 'ok' : i < 5 ? 'deny' : 'error', title: `Recorded tester request ${i + 1}` }));
-  const graph = {
-    nodes: [{ id: 'client', label: 'Lab tester' }, { id: 'authorization-server', label: 'Teaching authorization server' }],
-    edges: [{ id: 'h1', source: 'client', target: 'authorization-server', label: 'Healthy flow · 2 requests' }, { id: 'h3', source: 'client', target: 'authorization-server', label: 'Expected refusals · 3 requests' }, { id: 'h6', source: 'client', target: 'authorization-server', label: 'Unexpected failure' }],
-  };
-  const { container } = renderReadability({ run: { ...run, hops, shown: hops, live: { ...live, shown: hops } }, graph });
-  expect(container.querySelectorAll('[data-testid^="dk-label-h"]')).toHaveLength(3);
-  expect(screen.getByText('Healthy flow · 2 requests')).toBeInTheDocument();
-  expect(screen.getByText('Expected refusals · 3 requests')).toBeInTheDocument();
-  // The original run records are not replaced by the summary; Activity and Details must still see all six.
-  expect(screen.getByTestId('console-progress-status')).toHaveTextContent('6');
+  renderReadability({ run: { ...run, hops, shown: hops, decision: null, live: { ...live, shown: hops } } });
+  const corridor = screen.getByTestId('dk-label-h1');
+  expect(screen.getAllByTestId(/^dk-label-/)).toHaveLength(1);
+  expect(corridor).toHaveTextContent('Recorded tester request 1');
+  expect(corridor).toHaveTextContent('steps 1, 2, 3, 4, 5, 6');
+  expect(screen.getByTestId('console-progress-status')).toHaveAttribute('data-state', 'refused');
+  expect(screen.getByTestId('console-progress-status')).toHaveTextContent('Run stopped at step 3 of 6');
+  // The summary remains a view of the original run; every record stays available in Activity.
+  for (const hop of hops) expect(screen.getByTestId(`console-trace-${hop.n}`)).toBeInTheDocument();
 });
 
-it('KIT GAP: overall PERMIT stays complete when the last expected tester hop is REFUSED', { fails: ['ConsoleFlow', 'ConsoleViews'] }, () => {
+it('overall PERMIT stays complete when the last expected tester hop is REFUSED', () => {
   expect(tester.outcome).toBe('PERMIT');
   expect(tester.steps).toHaveLength(2);
   expect(tester.steps[1].outcomeWord).toBe('REFUSED');
@@ -89,7 +85,7 @@ it('KIT GAP: overall PERMIT stays complete when the last expected tester hop is 
 
 it('runProgress direct contract: overall denial remains refused (the existing one-hop behavior)', () => {
   // This existing behavior is a passing control, not a claim that a passed matrix is refused.
-  expect(runProgress({ hops: tester.steps, shown: tester.steps, outcome: 'DENY' }).state).toBe('refused');
+  expect(runProgress({ hops: tester.steps, shown: tester.steps, decision: { outcome: 'DENY' } }).state).toBe('refused');
 });
 
 it('canonical desktop Details does not wrap its Agent + Evidence in an extra flex item', () => {
@@ -105,9 +101,8 @@ it('canonical desktop Details does not wrap its Agent + Evidence in an extra fle
   expect(css).toMatch(/^\.console-agent--standard \{ display: contents; \}/m);
 });
 
-it('KIT GAP: Console and Details keep the same CIMD brand', { fails: ['ConsoleViews'] }, () => {
-  // The app supplies brand.logo.alt = customer.name; this default-name direct reproduction
-  // records that the pinned Console's fixed Ping Identity alt still differs from the lab name.
+it('Console and Details keep the same CIMD brand', () => {
+  // Canonical 70793b70 retains the supplied lab shell in both destinations.
   renderReadability();
   expect(within(screen.getByTestId('shell-bar')).getByText('CIMD Lab')).toBeInTheDocument();
   expect(screen.queryByRole('img', { name: 'Ping Identity' })).not.toBeInTheDocument();

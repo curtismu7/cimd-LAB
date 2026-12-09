@@ -1,6 +1,6 @@
 # Console screenshot readability corrections spec
 
-**Status:** rechecked at canonical `f49ed1fd`: criteria 3 and 4 pass; criteria 1, 2 and 5 remain open  **Owner:** curtismu7  **Tier:** 2  **Branch:** `feat/console-ui` / draft PR #64
+**Status:** all five screenshot criteria pass at canonical `70793b70`; isolated Mock production evidence is complete  **Owner:** curtismu7  **Tier:** 2  **Branch:** `feat/console-ui` / draft PR #64
 
 ## Goal
 
@@ -37,6 +37,22 @@ Correct the five defects in the owner's inspected `console-allowed-light-1600` a
 - Criteria 1, 2 and 5 remain open in this canonical commit: `TopologyView.jsx` still draws every run hop, `ConsoleViews.jsx:190` does not pass overall outcome to `runProgress`, and `ConsoleViews.jsx:275–277` still supplies fixed Console branding. Their three expected-fail reproductions remain unchanged. Criterion 4 is fixed at its actual wrapper-level cause by `ConsoleViews.jsx:272` and `console.css:3`; its old CSS-selector reproduction is replaced by an ordinary regression that fails against `0f17300` and passes against the new pin. Production Chromium measures `work: flex`, `evidenceRight: true` and `sameRow: true` at 1600px in both themes.
 - The `agent-standard` comparison on this lab is 25/26/27 PASS after the pin vs only 27 PASS before, with unrelated lab-header criterion 28 still FAIL. Shared-story working-tree deletions also create a new 24.story FAIL; those unrelated deletions are preserved, not staged or concealed by the result. This is not claimed as an overall green agent-standard run.
 - See `docs/FINAL-UI-CONVERSION.md` for the final fresh test and production-screenshot receipt. No merge, deployment or submodule pin is included.
+
+## Re-vendor at canonical `70793b70` (2026-12-09, complete)
+
+**Acceptance for this recheck:** vendor every `shared/agent-run/` file from merged AI-DEMO-Standalone #1219 commit `70793b70df17c3a7f0b7d301cdb1a2440bd6f01d` byte for byte, and change no other shared-kit pin. Run the full tests, build and canonical `agent-standard`; retake and inspect isolated production screenshots at 1600px and 375px in both themes. Report criteria 1–5 from actual flow grouping, fully revealed run outcome, shell count, desktop geometry and visible header/brand. Only convert an intentional reproduction when its intended behavior now passes; preserve individual refusals and all original evidence. Finish with independent exact-diff review, push to draft #64 and verify CI on its exact new head.
+
+**Results:** all five criteria now pass in isolated Mock production-browser evidence.
+
+1. **Readable flow — PASS.** Canonical `groupConsoleRoutes` collapses 18 same-directed records into one labelled corridor; the caption lists every step number. All 18 Activity records and their expected individual refusals remain. `console-readability.test.jsx` now passes as an ordinary regression.
+2. **Truthful outcome — PASS.** Canonical `runProgress` accepts a `run.decision` adapter contract. `ConsoleRunView` forwards `active.outcome` through it; the fully revealed PERMIT tester run reads "Run complete · 18 of 18 steps · Complete" while the individual expected REFUSED hops stay REFUSED. `ConsoleRunView.test.jsx` adds an explicit-overall-PERMIT-wins regression.
+3. **One shell — PASS.** One visible ShellBar in both destinations and every viewport/theme.
+4. **Desktop two columns — PASS.** `work: flex`, `evidenceRight: true`, `sameRow: true` at 1600px in both themes.
+5. **One brand — PASS.** `ConsoleViews` retains the supplied lab shell in Console and Details. The `console-readability` brand reproduction converted to an ordinary passing regression; `shell.app.test.jsx` updated to expect CIMD Lab brand on Console.
+
+**Adapter and pin-diff notes:** `ConsoleRunView` now reads `active.outcome` (top-level on `currentRun`'s flattened shape); the `console-readability` fixture passes `decision: { outcome }`. Two canonical in-kit tests require the newer canonical sibling TopMenu (`an external shell preserves its own controls…` and `the sheet surface clears an ordinary draft…`); those two names are excluded in `web/vite.config.js` because TopMenu is deliberately not re-vendored in this task. The byte-identical agent-run pin remains unchanged. `agent-standard` still shows the pre-existing `24.story` (unrelated working-tree Story deletions) and `28.bar`/`28.css` (App-owned header composition) FAILs; these are unchanged by this re-vendor.
+
+**Unhappy-path checks:** passing tester matrix completes; explicit DENY remains refused; all 18 records and expected refusals preserved; empty and mobile states render without new defect; 375px still has the pre-existing kit mobile cap overflow (415px scrollWidth, unchanged from the old pin). The proof server used only `PF_BASE_URL=https://pf.invalid:9031`; zero cross-origin browser requests, zero page/console/HTTP errors. 82/82 browser checks pass.
 
 ## Out of scope
 

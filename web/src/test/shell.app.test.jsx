@@ -52,7 +52,7 @@ describe('app shell', () => {
     const bar = container.querySelector('header.shell-bar');
     // The pinned Console intro and its persistent Agent + Evidence layout own their own headers.
     expect(container.querySelectorAll('header.shell-bar')).toHaveLength(1);
-    expect(bar.querySelector('.shell-brand')).toHaveAttribute('title', 'Ping Identity');
+    expect(bar.querySelector('.shell-brand')).toHaveAttribute('title', 'CIMD Lab');
     expect(container.querySelector('[role="tablist"]')).not.toBeNull();
     await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
     await screen.findByRole('heading', { name: 'What CIMD is' });

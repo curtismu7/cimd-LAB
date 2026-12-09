@@ -8,11 +8,11 @@ const sha256 = (file) => createHash('sha256').update(readFileSync(path.join(root
 const readPins = (file) => readFileSync(path.join(root, file), 'utf8').split('\n')
   .filter(line => /^[0-9a-f]{64}\s/.test(line)).map(line => line.trim().split(/\s+/));
 
-// AI-DEMO-Standalone agent-run f49ed1fd5636e71cda2ad478175fc1ed879fb8f0 (#1207 and its included main);
+// AI-DEMO-Standalone agent-run 70793b70df17c3a7f0b7d301cdb1a2440bd6f01d (#1219 and its included main);
 // evidence and top-menu remain c50a3e4cdf054321517ead9ab45bb485be22b20d (#1195).
 // Unlike the pinned kit's source-path self-check, this runs in a standalone consumer.
 const manifests = {
-  'web/src/agent-run/agent-run.sha256': 'f9c7ac5d9a37f458277fbf8c82e12770af29ea058ffb994656122c4bb7460699',
+  'web/src/agent-run/agent-run.sha256': '74ddf5afc2f56c78d070089851552d8ae01c0fd9e57a6eac5192dd78059143c4',
   'web/src/evidence/evidence.sha256': '6083dda84cf99a55e92e980d57e5d1585471ee32301458a6c06a8e712bb72070',
   'web/src/top-menu/top-menu.sha256': 'd61e8bcd56d940a863c4d051ed8a5b2fc5ec745b8559d744c47f3a1975fee85e',
 };
