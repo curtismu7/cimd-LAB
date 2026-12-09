@@ -18,7 +18,6 @@ import "./console.css";
 
 export const consoleViewKey = (labId) => `agentRun.console:${labId}`;
 export function startConsoleViewOf(labId, env, search = globalThis.location?.search || "") {
-  if (["classic", "full", "consumer", "site"].includes(env)) return "console";
   try {
     const q = new URLSearchParams(search);
     if (q.has("details") || q.get("story") === "1") return "details";
@@ -29,7 +28,7 @@ export function startConsoleViewOf(labId, env, search = globalThis.location?.sea
     const kept = ["console", "details"].includes(stored) ? stored : JSON.parse(stored || "null");
     if (["console", "details"].includes(kept)) return kept;
   } catch { /* no storage, or an older plain-text value */ }
-  return ["console", "details"].includes(env) ? env : "console";
+  return ["classic", "full", "consumer", "site"].includes(env) ? "console" : ["console", "details"].includes(env) ? env : "console";
 }
 function useConsoleView(labId) {
   const [view, setView] = useState(() => {
@@ -118,19 +117,28 @@ function ConsoleIntro({ intro }) {
   </header>;
 }
 
-function Console({ prompts, busy, onFill, onAsk, agent, labId, run, graph, intro, usedPrompts = [] }) {
+function Console({ prompts = [], busy = false, onFill, onAsk, agent, labId, run, graph, intro, usedPrompts = [] }) {
   const hops = run?.hops || [];
+  const firePreset = (text) => {
+    if (busy || held) return;
+    // onAsk is the lab's existing deduped compose callback: it commits this draft and dispatches once.
+    if (onFill) flushSync(() => onFill(text));
+    onAsk?.(text);
+  };
   const [traceCollapsed, setTraceCollapsed] = useState(false);
   const [tokensCollapsed, setTokensCollapsed] = useState(false);
   const traceHeight = useEvidenceHeight(labId, "Agent activity", traceCollapsed);
   const tokensHeight = useEvidenceHeight(labId, "Active Tokens", tokensCollapsed);
   const rowHeight = Math.max(traceCollapsed ? 44 : traceHeight.height, tokensCollapsed ? 44 : tokensHeight.height);
+  // Evidence may be 200px or fully collapsed; keep the mounted Chat, its 160px transcript and own composer usable.
+  const workspaceHeight = Math.max(rowHeight, agent ? 321 : 44);
   const sizing = useConsoleWidths(labId, { traceCollapsed, tokensCollapsed });
   const diagram = useDiagramHeight();
   // Every advertised height is the actual canvas height; fitting owns readability at the 160px minimum.
   const [traceExpanded, setTraceExpanded] = useState(null);
   const [expanded, setExpanded] = useState(null); // { kind, id }
   const shown = run?.shown ?? run?.live?.shown ?? hops;
+  const held = run?.live?.held ?? (shown.filter(Boolean).at(-1)?.verdict === "held");
   const shownIds = new Set(shown.filter(Boolean).map((h) => h.n));
   const shownKey = [...shownIds].join(",");
   // Only the diagram sees the full run, for its grey future-edge geometry. Evidence can never outrun the reveal.
@@ -160,6 +168,7 @@ function Console({ prompts, busy, onFill, onAsk, agent, labId, run, graph, intro
   // Step is an optional lab wiring on the real composer (composer.step), beside Send.
   // The kit does not own a second reveal controller or render a second chat implementation.
   const categories = [...new Set(prompts.map((p) => p.category).filter(Boolean))];
+  const promptBlocked = Boolean(busy || held);
   const [selectedCategory, setSelectedCategory] = useState(categories[0] || "");
   const category = categories.includes(selectedCategory) ? selectedCategory : categories[0] || "";
   // No invented category: unlabelled prompts stay in their own neutral, always-visible group.
@@ -170,7 +179,7 @@ function Console({ prompts, busy, onFill, onAsk, agent, labId, run, graph, intro
   const tokenCount = tokensOf(evidenceHops).length;
   const used = new Set(usedPrompts.map(norm));
   const explain = typeof intro?.step === "function" ? intro.step : () => null;
-  const popToken = selectedToken && <TokensView shown={evidenceHops} selectedTokenId={selectedToken.id} onSelectToken={selectTokenId} selected={selectedToken.seen[0]?.n} onSelect={selectTokenStep} JsonView={run?.JsonView} />;
+  const popToken = selectedToken && <TokensView shown={evidenceHops} selectedTokenId={selectedToken.id} onSelectToken={selectTokenId} selected={selectedToken.seen[0]?.n} onSelect={selectTokenStep} JsonView={run?.JsonView} expectAct={run?.expectAct} />;
   return (
     <>
     <main className="console-view" id="main" data-testid="console-view">
@@ -185,7 +194,7 @@ function Console({ prompts, busy, onFill, onAsk, agent, labId, run, graph, intro
         </div>
         <div className="console-diagram__resize" role="separator" tabIndex={0} aria-label="Diagram height" aria-orientation="horizontal" aria-valuemin={160} aria-valuemax={720} aria-valuenow={diagram.height} aria-valuetext={`${diagram.height} pixel diagram height`} title="Drag or use arrow keys to resize the diagram" onKeyDown={diagram.onKeyDown} onPointerDown={diagram.onPointerDown}><span aria-hidden="true" /></div>
       </section>
-      <section className="console-grid console-card" ref={sizing.grid} style={sizing.wide ? { gridTemplateColumns: sizing.template, "--console-row-height": `${rowHeight}px` } : { "--console-row-height": `${rowHeight}px` }} data-seven-tracks={sizing.wide ? "" : undefined} aria-label="Agent run console">
+      <section className="console-grid console-card" ref={sizing.grid} style={sizing.wide ? { gridTemplateColumns: sizing.template, "--console-row-height": `${rowHeight}px`, "--console-workspace-height": `${workspaceHeight}px` } : { "--console-row-height": `${rowHeight}px`, "--console-workspace-height": `${workspaceHeight}px` }} data-seven-tracks={sizing.wide ? "" : undefined} aria-label="Agent run console">
         <section className="console-prompts console-side" aria-label="Preset prompts">
           <h2 className="console-label">Preset prompts</h2>
           {categories.length > 1 && <label className="console-category-select"><span className="console-label">Category</span><select aria-label="Category" value={category} onChange={(e) => setSelectedCategory(e.target.value)}>{categories.map((name) => <option value={name} key={name}>{name}</option>)}</select></label>}
@@ -195,7 +204,7 @@ function Console({ prompts, busy, onFill, onAsk, agent, labId, run, graph, intro
                 {heading && <h3 className="sr-only">{heading}</h3>}
                 {items.map((p) => {
                   const tried = used.has(norm(p.text));
-                  return <button type="button" className={`console-prompt${tried ? " console-prompt--used" : ""}`} key={p.id} aria-pressed={tried} aria-label={`${p.text}${tried ? " (used)" : ""}`} title={tried ? "Already used — run again" : undefined} aria-disabled={busy ? "true" : undefined} onClick={() => { if (!busy) { if (onFill) flushSync(() => onFill(p.text)); onAsk?.(p.text); } }} data-testid={`console-prompt-${p.id}`}>{p.text}</button>;
+                  return <button type="button" className={`console-prompt${tried ? " console-prompt--used" : ""}`} key={p.id} aria-pressed={tried} aria-label={`${p.text}${tried ? " (used)" : ""}`} aria-disabled={promptBlocked ? "true" : undefined} title={busy && !held ? "Wait for this run to finish" : held ? "Answer the pending approval before starting another run" : tried ? "Already used — run again" : undefined} onClick={() => firePreset(p.text)} data-testid={`console-prompt-${p.id}`}>{p.text}</button>;
                 })}
               </div>
             )) : <p className="console-empty" data-testid="console-no-prompts">This lab supplies no preset prompts. Type a message in Chat instead.</p>}
@@ -219,7 +228,7 @@ function Console({ prompts, busy, onFill, onAsk, agent, labId, run, graph, intro
         <EvidencePanel name="Active Tokens" className="console-tokens" collapsed={tokensCollapsed} onToggle={() => setTokensCollapsed((value) => !value)} height={tokensHeight.height}>{(collapsed, toggle, bodyId) => <>
           <h2 className="console-label"><span className="console-label__title">Token chain</span><span className="console-count" aria-label={`${tokenCount} active tokens`}>{tokenCount}</span>{run?.mode === "mock" && <span>MOCK</span>}{toggle}</h2>
           {!collapsed && <div id={bodyId} className="console-panel-body">
-            {!tokenCount ? <p className="console-empty" data-testid="tokens-empty">{hops.length ? "This run carries no tokens." : "No token has been carried yet. Nothing is fabricated for an empty run."}</p> : (
+            {!tokenCount ? <p className="console-empty" data-testid="tokens-empty">{evidenceHops.length ? "No tokens in the revealed entries yet." : hops.length ? "No token is visible yet. Reveal a step that carries one." : "No token has been carried yet. Nothing is fabricated for an empty run."}</p> : (
               <ol className="console-token__list">{tokensOf(evidenceHops).map((token) => <ConsolidatedToken key={token.id} token={token} mode={run?.mode} JsonView={run?.JsonView} onPop={() => selectTokenId(token.id)} />)}</ol>
             )}
           </div>}
@@ -248,7 +257,7 @@ export default function ConsoleViews(props) {
   return <ConsoleFrame {...props} />;
 }
 
-function ConsoleFrame({ labId, prompts, usedPrompts, busy, onFill, onAsk, shellBar, agent, layoutProps, details, overlays, run, graph, intro }) {
+function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, onFill, onAsk, shellBar = {}, agent, layoutProps = {}, details, overlays, run, graph, intro }) {
   const [view, go] = useConsoleView(labId);
   const [host] = useState(() => {
     if (typeof document === "undefined") return null;
@@ -264,7 +273,7 @@ function ConsoleFrame({ labId, prompts, usedPrompts, busy, onFill, onAsk, shellB
   // Console is the working surface, not an outer-Story controller. Details keeps the lab's
   // existing Demo | Story and lifecycle behavior in the same shared ShellBar.
   const brandedShell = view === "console"
-    ? { ...shellBar, brand: { ...shellBar.brand, logo: { src: "/branding/ping-identity.svg", alt: "Ping Identity", width: 138, height: 24 } }, demoStory: undefined }
+    ? { ...shellBar, brand: { ...shellBar.brand, logo: { src: "./branding/ping-identity.svg", alt: "Ping Identity", width: 138, height: 24 } }, demoStory: undefined }
     : shellBar;
   const own = shellBar.extra;
   const ownNode = own && typeof own === "object" && "node" in own ? own.node : own;

@@ -92,16 +92,17 @@ it('runProgress direct contract: overall denial remains refused (the existing on
   expect(runProgress({ hops: tester.steps, shown: tester.steps, outcome: 'DENY' }).state).toBe('refused');
 });
 
-it('KIT GAP: desktop Details restores the pinned Agent + Evidence flex layout', { fails: ['console.css'] }, () => {
+it('canonical desktop Details does not wrap its Agent + Evidence in an extra flex item', () => {
   renderReadability();
   fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
   const work = screen.getByTestId('agent-run');
   expect(within(work).getByTestId('readability-agent')).toBeInTheDocument();
   expect(within(work).getByTestId('readability-evidence')).toBeInTheDocument();
+  expect(within(work).getByTestId('readability-agent').parentElement).toHaveClass('console-agent--standard');
   const css = readFileSync(join(process.cwd(), 'src/agent-run/console.css'), 'utf8');
-  // The desired canonical change belongs here, not in cimd's app.css. It must preserve the console
-  // variant at [data-flow="console"] rather than changing the general .console-view .work rule.
-  expect(css).toMatch(/@media \(min-width:\s*900px\)[\s\S]*?\.console-view \[data-flow="details"\] \.work\s*\{[^}]*display:\s*flex;/);
+  // f49ed1fd fixes the original wrapper-level stacking at its actual cause. The production-browser
+  // measurement additionally proves Agent and Evidence share one row at 1600px in both themes.
+  expect(css).toMatch(/^\.console-agent--standard \{ display: contents; \}/m);
 });
 
 it('KIT GAP: Console and Details keep the same CIMD brand', { fails: ['ConsoleViews'] }, () => {
