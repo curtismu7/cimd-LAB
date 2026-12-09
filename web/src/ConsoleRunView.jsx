@@ -28,7 +28,7 @@ export const CONSOLE_INTRO = {
 };
 
 // One host, shared State and one run controller. ConsoleViews itself owns Console ↔ Show details.
-export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat, onReset, resetKey, destination, onDestinationChange }) {
+export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat, onReset, resetKey, destination, onDestinationChange, navigation }) {
   const [draft, setDraft] = useState('');
   const { active, live } = run;
   const turns = chat.turns.map(turn => ({ id: turn.id, you: turn.message, text: turn.reply, working: turn.working, who: turn.run?.headline, outcome: turn.run?.details?.outcome ?? undefined, steps: turn.id === active?.turnId ? live.shown : turn.run?.details?.steps ?? [] }));
@@ -55,6 +55,7 @@ export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat
   };
   const destinations = useRef(null);
   useEffect(() => { setDraft(''); }, [resetKey]);
+  // Destination tracking stays on this single wrapper.
   // The App's tabs command the same kit-owned destination switch as its own buttons. No
   // remount, storage reseed, second layout or second chat controller is involved.
   useEffect(() => {
@@ -70,8 +71,8 @@ export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat
       const button = event.target.closest?.('[data-testid="extra-view-switch"], [data-testid="extra-view-switch-sheet"]');
       if (button) onDestinationChange?.(button.textContent === 'Show details' ? 'details' : 'console');
     };
-    root?.addEventListener('click', follow);
-    return () => root?.removeEventListener('click', follow);
+    root?.addEventListener('click', follow, true);
+    return () => root?.removeEventListener('click', follow, true);
   }, [onDestinationChange]);
   return <div ref={destinations}><ConsoleViews labId="cimd-details" prompts={PROMPTS} usedPrompts={chat.turns.map(t => t.message)} busy={chat.busy || !chat.guideEnabled} onFill={setDraft} onAsk={send}
     shellBar={{ ...shellBar, onReset }} run={{ hops: run.hops, shown: live.shown, selected: run.selected, onSelect: run.onSelect, live, runKey: active?.runId ?? 'empty', JsonView, mode: chat.source === 'real' ? 'real' : 'mock' }} intro={CONSOLE_INTRO}
@@ -84,5 +85,5 @@ export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat
       ] }}
       foot={<div className="cimd-console-guide"><span data-testid="chat-mode-chip">{chat.source === 'real' ? 'SCRIPTED LOCAL' : 'SIMULATED LAB'}</span><p data-testid="chat-note">{chat.source === 'real' ? CHAT_NOTE.real : CHAT_NOTE.mock}</p>{chat.error && <p role="alert">{chat.error}</p>}{!chat.guideEnabled && <p data-testid="chat-real-fallback">{chat.meta?.agent?.reason ?? 'Real chat is unavailable: no model credential (CIMD_ANTHROPIC_API_KEY) is configured in this lab. Use the local guide for lab workflows, or PingFederate as server for Real sign-in.'} <button type="button" onClick={() => chat.setGuideEnabled(true)}>Use local lab guide</button></p>}</div>} />}
     layoutProps={{ onStartOver: null, evidence: <RunEvidence turns={chat.turns} selectedTurnId={run.selectedTurnId} active={active} live={live} selected={run.selected} onSelect={run.onSelect} onOpenChat={onOpenChat} onReplay={run.onReplay} /> }}
-    details={(slot) => <DetailsConsole slot={slot} onOpenChat={onOpenChat} runId={active?.runId} />} /></div>;
+    details={(slot) => <>{navigation}<DetailsConsole slot={slot} onOpenChat={onOpenChat} runId={active?.runId} /></>} /></div>;
 }

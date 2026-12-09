@@ -33,6 +33,8 @@ describe("return link", () => {
 
   it("?from=customer-agent: the strip is the first thing in the page (no banner), header Back in the tools", async () => {
     window.history.replaceState(null, "", "/?from=customer-agent&uc=UC43&vertical=banking");
+    window.location.hash = '#console';
+    sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
     render(<App />);
     expect(screen.getByRole('tab', { name: 'Console' })).toHaveAttribute('aria-selected', 'true');
     const note = await screen.findByRole("note", NOTE);

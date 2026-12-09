@@ -17,6 +17,8 @@ import { DEFAULTS, LIMITS, DOCUMENTS, FAILURE_POLICIES, METADATA_TAGS } from '..
 const json = (data, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => data });
 
 beforeEach(() => {
+  window.location.hash = '#console';
+  sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (url === '/api/config') return json({ version: '0.1.0', pfBase: 'https://pf.example:9031', ownClientIdConfigured: false, clientDev: { clientId: 'https://client.dev/oauth/metadata.json' } });
     if (url === '/api/gateway-sim/info') return json({ schema: 'cimd-gateway-sim/1', banner: BANNER_TEXT, slide: SLIDE, tags: TAGS, claims: CLAIMS, notStated: NOT_STATED, why: WHY, defaults: DEFAULTS, limits: LIMITS, documents: DOCUMENTS, failurePolicies: FAILURE_POLICIES, metadataTags: METADATA_TAGS });
@@ -139,6 +141,39 @@ describe('tabs and cross-cutting chrome', () => {
   });
 });
 
+describe('kit-shell navigation composition', () => {
+  beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
+
+  it('keeps the same conversation through Details, the standard secondary header and keyboard navigation', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByTestId('console-view')).toBeInTheDocument();
+    const input = document.getElementById('cimd-details-composer');
+    await user.type(input, 'An unsent question');
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
+    await user.click(screen.getByRole('tab', { name: 'Details' }));
+    await waitFor(() => expect(document.querySelector('.ca-view')).toHaveAttribute('data-ca-view', 'details'));
+    expect(screen.getByRole('tab', { name: 'Details', selected: true })).toBeInTheDocument();
+    expect(document.getElementById('cimd-details-composer')).toBe(input);
+    expect(input).toHaveValue('An unsent question');
+    expect(screen.getByTestId('agent-run')).toBeInTheDocument();
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'CIMD Lab' })).toBeInTheDocument();
+    const detailsHeader = screen.getByTestId('shell-bar');
+    const detailsTabs = screen.getByRole('tablist', { name: 'Views' });
+    expect(detailsHeader.compareDocumentPosition(detailsTabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(screen.getByRole('tab', { name: 'Learn' }));
+    expect(await screen.findByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: 'Learn', selected: true })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Console' }));
+    await waitFor(() => expect(document.querySelector('.ca-view')).toHaveAttribute('data-ca-view', 'console'));
+    expect(document.getElementById('cimd-details-composer')).toBe(input);
+    expect(input).toHaveValue('An unsent question');
+    expect(fetch.mock.calls.filter(([url]) => url === '/api/chat')).toHaveLength(0);
+  });
+});
+
 describe('tablist follows the ARIA tab pattern', () => {
   // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
@@ -170,6 +205,8 @@ describe('tablist follows the ARIA tab pattern', () => {
     tab('Console').focus();
     for (const name of ['Talk track', 'Stories', 'CIMD on the MCP gateway', 'Lab as server', 'PingFederate as server', 'Learn', 'Details', 'Agent chat', 'Console']) {
       await user.keyboard('{ArrowLeft}');
+      expect(document.querySelectorAll('#tab-' + ({ 'Console': 'console', 'Agent chat': 'chat', 'Details': 'details', 'Learn': 'learn', 'PingFederate as server': 'pf', 'Lab as server': 'lab', 'CIMD on the MCP gateway': 'h2', 'Stories': 'stories', 'Talk track': 'talk' })[name])).not.toBeNull();
+      expect(document.activeElement.closest('[hidden]')).toBeNull();
       await waitFor(() => expect(tab(name)).toHaveFocus());
       expect(tab(name)).toHaveAttribute('aria-selected', 'true');
     }

@@ -18,6 +18,8 @@ let info;
 let realConfig;
 let calls;
 beforeEach(() => {
+  window.location.hash = '#console';
+  sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
   // The independent shared mode-modal tests cover it; this suite is for the sign-in dialog.
   sessionStorage.setItem('cimd-mode-seen-real', '1');
   sessionStorage.setItem('cimd-mode-seen-mock', '1');
@@ -41,7 +43,9 @@ const primaries = () => screen.queryAllByRole('button').filter((b) => b.classLis
 const open = async (user, name) => { await user.click(screen.getByRole('tab', { name })); };
 
 describe('app shell', () => {
-  it('one shell bar holds the app name (h1), the tablist and the controls; the page below it starts with the main panel (no banner)', async () => {
+  it('one shell bar holds the app brand and controls, followed by the tablist and page (no banner)', async () => {
+    window.location.hash = '#console';
+    sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
     const { container } = render(<App />);
     await screen.findByRole('heading', { name: 'CIMD · Client identity without secrets' });
     expect(screen.getByRole('tab', { name: 'Console', selected: true })).toBeInTheDocument();
@@ -55,6 +59,7 @@ describe('app shell', () => {
     const ordinaryBar = container.querySelector('header.shell-bar');
     expect(ordinaryBar.querySelector('h1')).toHaveTextContent('CIMD Lab');
     expect(ordinaryBar.querySelector('[role="tablist"]')).not.toBeNull();
+    expect([...container.querySelectorAll('header.shell-bar')].filter(node => !node.closest('[hidden]'))).toHaveLength(1);
     const activeBar = ordinaryBar;
     expect(activeBar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset the lab' }));
     expect(activeBar.querySelector('.shell-right')).toContainElement(screen.getAllByTestId('presenter').find((node) => ordinaryBar.contains(node)));

@@ -225,7 +225,9 @@ export default function App() {
     const nextId = tabs[index].id.replace(/^tab-/, '');
     event.preventDefault();
     flushSync(() => selectTab(nextId));
-    tabRefs.current[nextId]?.focus();
+    // Details and secondary pages use different row instances. Focus the visible committed row,
+    // never the now-hidden Details copy, so selection and focus stay in the active panel.
+    [...document.querySelectorAll(`#tab-${nextId}`)].find(node => !node.closest('[hidden]'))?.focus();
   };
   const changeMode = async (next) => {
     const r = await api.setMode(next);
@@ -252,8 +254,6 @@ export default function App() {
     children: !presenter ? <><ShelfLink /><VerifyMark id="cimd-lab" /></> : undefined,
     postman: { repo: 'curtismu7/cimd-lab', slug: 'cimd-lab' },
   };
-  const consoleView = <ConsoleRunView key={`console-${detailsRevision}`} chat={{ ...chat, source: info?.source }} run={{ ...run, selectedTurnId, selected: detailsSelected, onSelect: setDetailsSelected, onReplay: () => { setDetailsSelected(null); run.live.replay(); } }} shellBar={shellBar} onSend={sendFromDetails} onOpenChat={() => { try { sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console')); } catch {} setTab('console'); }} onReset={reset} resetKey={chatResetKey} destination={tab} onDestinationChange={setTab} />;
-
   const tablist = !presenter ? (
     <nav className="shell-nav" role="tablist" aria-label="Views" onKeyDown={onTabKeyDown}>
       {TABS.map((t) => (
@@ -278,6 +278,7 @@ export default function App() {
     </nav>
   );
 
+  const consoleView = <ConsoleRunView key={`console-${detailsRevision}`} chat={{ ...chat, source: info?.source }} run={{ ...run, selectedTurnId, selected: detailsSelected, onSelect: setDetailsSelected, onReplay: () => { setDetailsSelected(null); run.live.replay(); } }} shellBar={{ ...shellBar, extra: !presenter ? { node: <StoryToggle key={toggleKey} prefix={STORY_PREFIX} onChange={setStoryOn} />, sheet: <StoryToggle key={`sheet-${toggleKey}`} prefix={STORY_PREFIX} onChange={setStoryOn} /> } : undefined }} onSend={sendFromDetails} onOpenChat={() => { try { sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console')); } catch {} setTab('console'); }} onReset={reset} resetKey={chatResetKey} destination={tab} onDestinationChange={setTab} navigation={tablist} />;
   return (
     <div className={`app${presenter ? ' presenter' : ''}`}>
       {tab !== 'console' && tab !== 'details' && <header className="shell-bar">
@@ -288,7 +289,7 @@ export default function App() {
         </TopMenu></span></span>
         {tablist}
       </header>}
-      {(tab === 'console' || tab === 'details') && tablist}
+      {tab === 'console' && tablist}
       {!presenter && info?.source === 'real' && realAuth.checked && realAuth.available && !realAuth.subject && (
         <PfSignIn open={signInOpen} onClose={() => setSignInOpen(false)} onSignedIn={(data) => { setRealAuth((x) => ({ ...x, subject: data.subject ?? null })); setSignInOpen(false); }} />
       )}

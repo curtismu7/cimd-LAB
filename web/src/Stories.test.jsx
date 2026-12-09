@@ -13,6 +13,8 @@ let customer;
 let mode;
 
 beforeEach(() => {
+  window.location.hash = '#console';
+  sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
   customer = { name: 'Acme Desk', tagline: 'Our tagline <i>x</i>', accent: '#0b6b6b', accentDark: '#0e8b8b', vertical: 'banking', vocabulary: {}, warnings: [] };
   mode = 'local';
   document.documentElement.removeAttribute('style');
