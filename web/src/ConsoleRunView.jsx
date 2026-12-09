@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ConsoleViews, { nextConsoleStep } from './agent-run/ConsoleViews.jsx';
 import AgentColumn from './agent-run/AgentColumn.jsx';
 import { nowOf } from './agent-run/nowLine.js';
@@ -10,6 +11,17 @@ const PROMPTS = [
   ...STARTERS.map((text, i) => ({ id: `cimd-${i}`, text, category: i < 4 ? 'Run in this lab' : 'Learn about CIMD' })),
   { id: 'cimd-refusal', text: 'Simulate CIMD gateway registration refusal', category: 'Run in this lab' },
 ];
+const CONSOLE_ACTORS = {
+  tester: [
+    { id: 'client', label: 'CIMD client', sub: 'Its metadata document is fetched' },
+    { id: 'authorization-server', label: 'Teaching authorization server', sub: 'The lab’s local teaching server' },
+  ],
+  'pf-probe': [
+    { id: 'client', label: 'CIMD client', sub: 'Its metadata document is fetched' },
+    { id: 'idp', label: 'PingFederate', sub: 'The explicitly probed server' },
+  ],
+};
+
 export const CONSOLE_INTRO = {
   title: 'CIMD · Client identity without secrets',
   summary: 'Run the teaching server, simulate a gateway decision, or explicitly probe PingFederate; inspect only the response the lab actually records.',
@@ -30,6 +42,7 @@ export const CONSOLE_INTRO = {
 // One host, shared State and one run controller. ConsoleViews itself owns Console ↔ Show details.
 export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat, onReset, resetKey, destination, onDestinationChange, navigation }) {
   const [draft, setDraft] = useState('');
+  const [navigationHost, setNavigationHost] = useState(null);
   const { active, live } = run;
   const turns = chat.turns.map(turn => ({ id: turn.id, you: turn.message, text: turn.reply, working: turn.working, who: turn.run?.headline, outcome: turn.run?.details?.outcome ?? undefined, steps: turn.id === active?.turnId ? live.shown : turn.run?.details?.steps ?? [] }));
   const step = nextConsoleStep({ hops: run.hops, live });
@@ -54,6 +67,29 @@ export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat
     void send(text);
   };
   const destinations = useRef(null);
+  useLayoutEffect(() => {
+    const root = destinations.current;
+    const header = root?.querySelector(':scope > [data-testid="shell-bar"]');
+    const body = root?.querySelector(':scope > .ca-view');
+    if (!header || !body || !navigation) return undefined;
+    const host = document.createElement('div');
+    host.className = 'cimd-console-navigation';
+    host.style.display = 'contents';
+    root.insertBefore(host, body);
+    setNavigationHost(host);
+    return () => { setNavigationHost(null); host.remove(); };
+  }, [Boolean(navigation)]);
+  const suppliedNodes = CONSOLE_ACTORS[active?.kind];
+  const actorDescriptions = new Map((suppliedNodes ?? []).map(node => [node.id, node]));
+  const graph = suppliedNodes ? {
+    nodes: [...new Set(run.hops.flatMap(hop => [hop.from, hop.to]).filter(Boolean))].map(id => actorDescriptions.get(id) ?? { id }),
+    edges: run.hops.filter(hop => hop.from !== hop.to && hop.verdict !== 'skip').map(hop => ({ source: hop.from, target: hop.to })),
+  } : undefined;
+  const now = nowOf(live);
+  // An expected refused test case remains refused on its own hop, not a stopped overall run.
+  const agentNow = now?.state === 'stopped' && active?.outcome === 'PERMIT' && live.done
+    ? { ...now, state: 'done', word: 'Done', text: 'Overall run complete; expected individual refusals remain visible', announce: 'Done: overall run complete; expected individual refusals remain visible' }
+    : now;
   useEffect(() => { setDraft(''); }, [resetKey]);
   // Destination tracking stays on this single wrapper.
   // The App's tabs command the same kit-owned destination switch as its own buttons. No
@@ -74,9 +110,9 @@ export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat
     root?.addEventListener('click', follow, true);
     return () => root?.removeEventListener('click', follow, true);
   }, [onDestinationChange]);
-  return <div ref={destinations}><ConsoleViews labId="cimd-details" prompts={PROMPTS} usedPrompts={chat.turns.map(t => t.message)} busy={chat.busy || !chat.guideEnabled} onFill={setDraft} onAsk={send}
-    shellBar={{ ...shellBar, onReset }} run={{ hops: run.hops, shown: live.shown, decision: active?.outcome ? { outcome: active.outcome } : null, selected: run.selected, onSelect: run.onSelect, live, runKey: active?.runId ?? 'empty', JsonView, mode: chat.source === 'real' ? 'real' : 'mock' }} intro={CONSOLE_INTRO}
-    agent={<AgentColumn agent={{ initials: 'CG', name: 'CIMD scripted guide' }} status={chat.busy ? 'running' : active?.outcome === 'DENY' ? 'refused' : active ? 'done' : 'ready'} live={live} now={nowOf(live)} turns={turns} scrollKey={turns.map(t => t.working ? 1 : 0).join('')}
+  return <div ref={destinations}>{navigationHost && navigation ? createPortal(navigation, navigationHost) : null}<ConsoleViews labId="cimd-details" prompts={PROMPTS} usedPrompts={chat.turns.map(t => t.message)} busy={chat.busy || !chat.guideEnabled} onFill={setDraft} onAsk={send}
+    shellBar={{ ...shellBar, onReset }} graph={graph} run={{ hops: run.hops, shown: live.shown, decision: active?.outcome ? { outcome: active.outcome } : null, selected: run.selected, onSelect: run.onSelect, live, runKey: active?.runId ?? 'empty', JsonView, mode: chat.source === 'real' ? 'real' : 'mock' }} intro={CONSOLE_INTRO}
+    agent={<AgentColumn agent={{ initials: 'CG', name: 'CIMD scripted guide' }} status={chat.busy ? 'running' : active?.outcome === 'DENY' ? 'refused' : active ? 'done' : 'ready'} live={live} now={agentNow} turns={turns} scrollKey={turns.map(t => t.working ? 1 : 0).join('')}
       starter={{ title: 'Ask the bounded CIMD guide', blurb: 'Choose a preset to fill and send at once, or type a question and press Send. Only a run’s actual response becomes evidence.' }}
       composer={{ kind: 'chat', inputId: 'cimd-details-composer', value: draft, onChange: setDraft, onSubmit: () => send(draft), running: chat.busy || !chat.guideEnabled, disabled: !chat.guideEnabled, maxLength: 2000, placeholder: 'Choose a CIMD example; no credentials or URLs', history: turns.map(t => t.you), step: { disabled: !step, onStep: () => { if (step) live.stepForward(); }, title: 'Reveal one entry from the current run; sends nothing' } }}
       picker={{ label: 'Run a lab example', groups: [
@@ -85,5 +121,5 @@ export default function ConsoleRunView({ chat, run, shellBar, onSend, onOpenChat
       ] }}
       foot={<div className="cimd-console-guide"><span data-testid="chat-mode-chip">{chat.source === 'real' ? 'SCRIPTED LOCAL' : 'SIMULATED LAB'}</span><p data-testid="chat-note">{chat.source === 'real' ? CHAT_NOTE.real : CHAT_NOTE.mock}</p>{chat.error && <p role="alert">{chat.error}</p>}{!chat.guideEnabled && <p data-testid="chat-real-fallback">{chat.meta?.agent?.reason ?? 'Real chat is unavailable: no model credential (CIMD_ANTHROPIC_API_KEY) is configured in this lab. Use the local guide for lab workflows, or PingFederate as server for Real sign-in.'} <button type="button" onClick={() => chat.setGuideEnabled(true)}>Use local lab guide</button></p>}</div>} />}
     layoutProps={{ onStartOver: null, evidence: <RunEvidence turns={chat.turns} selectedTurnId={run.selectedTurnId} active={active} live={live} selected={run.selected} onSelect={run.onSelect} onOpenChat={onOpenChat} onReplay={run.onReplay} /> }}
-    details={(slot) => <>{navigation}<DetailsConsole slot={slot} onOpenChat={onOpenChat} runId={active?.runId} /></>} /></div>;
+    details={(slot) => <DetailsConsole slot={slot} onOpenChat={onOpenChat} runId={active?.runId} />} /></div>;
 }

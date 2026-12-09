@@ -27,6 +27,89 @@ it('the wired active overall PERMIT outranks its expected refused hop', () => {
   expect(screen.getByTestId('console-progress-status')).toHaveAttribute('data-state', 'complete');
   expect(screen.getByTestId('console-progress-status')).toHaveTextContent('Run complete');
   expect(screen.getByTestId('console-trace-1')).toBeInTheDocument();
+  expect(screen.getByTestId('now-line')).toHaveAttribute('data-state', 'done');
+  expect(screen.getByTestId('now-line')).not.toHaveTextContent('Stopped');
+  expect(screen.getByTestId('console-trace-1')).toHaveAttribute('data-verdict', 'deny');
+});
+
+function DecisionFixture({ outcome = 'DENY', kind = 'tester' }) {
+  const permitted = buildRun({
+    kind: 'tester', source: 'mock', runId: 'decision-fixture',
+    data: { passed: 1, total: 1, results: [{ id: 'full-flow', pass: true, title: 'Expected replay refusal', expected: 'refused', trace: [{ request: { method: 'POST', url: 'http://127.0.0.1/as/token' }, response: { status: 400, body: { error: 'invalid_grant' } } }] }] },
+  });
+  const probe = buildRun({ kind: 'pf-probe', source: 'real', runId: 'pf-graph', data: { verdict: 'unreachable', request: 'https://pf.invalid:9031/as/authorize?client_id=fixture', reachable: false } });
+  const active = kind === 'pf-probe' ? probe : { ...permitted, outcome, decision: { ...permitted.decision, outcome } };
+  const live = useRevealedHops({ hops: active.steps, runKey: active.runId });
+  return <ConsoleRunView chat={{ turns: [], busy: false, guideEnabled: true, source: active.source }} shellBar={shellBar}
+    run={{ active, hops: active.steps, live, selected: null, selectedTurnId: null }}
+    destination="console" onSend={async () => null} />;
+}
+
+function AdditionalActor() {
+  const active = buildRun({
+    kind: 'tester', source: 'mock', runId: 'additional-actor',
+    data: { passed: 1, total: 1, results: [{ id: 'full-flow', pass: true, title: 'Expected replay refusal', expected: 'refused', trace: [{ request: { method: 'POST', url: 'http://127.0.0.1/as/token' }, response: { status: 400, body: { error: 'invalid_grant' } } }] }] },
+  });
+  const steps = [...active.steps, { ...active.steps[0], n: active.steps.length + 1, to: 'second-service' }];
+  const live = useRevealedHops({ hops: steps, runKey: active.runId });
+  return <ConsoleRunView chat={{ turns: [], busy: false, guideEnabled: true, source: 'mock' }} shellBar={shellBar}
+    run={{ active, hops: steps, live, selected: null, selectedTurnId: null }}
+    destination="console" onSend={async () => null} />;
+}
+
+it('retains every additional run actor without fabricating its description', () => {
+  render(<AdditionalActor />);
+  expect(screen.getByTestId('tp-node-second-service')).toBeInTheDocument();
+  expect(screen.getByTestId('tp-node-client')).toHaveTextContent('Its metadata document is fetched');
+});
+
+it('describes the two tester actors through the kit-supported lab graph', () => {
+  render(<ExplicitDecision />);
+  expect(screen.getByTestId('tp-node-client')).toHaveTextContent('CIMD client');
+  expect(screen.getByTestId('tp-node-client')).toHaveTextContent('Its metadata document is fetched');
+  expect(screen.getByTestId('tp-node-authorization-server')).toHaveTextContent('Teaching authorization server');
+});
+
+it('names PingFederate only for the explicit probe run', () => {
+  render(<DecisionFixture kind="pf-probe" />);
+  expect(screen.getByTestId('tp-node-idp')).toHaveTextContent('PingFederate');
+  expect(screen.getByTestId('tp-node-idp')).toHaveTextContent('The explicitly probed server');
+  expect(screen.queryByTestId('tp-node-authorization-server')).not.toBeInTheDocument();
+});
+
+it('keeps an overall DENY stopped despite an unrelated passing decision record', () => {
+  render(<DecisionFixture />);
+  expect(screen.getByTestId('now-line')).toHaveAttribute('data-state', 'stopped');
+  expect(screen.getByTestId('now-line')).toHaveTextContent('Stopped');
+  expect(screen.getByTestId('console-progress-status')).toHaveAttribute('data-state', 'refused');
+  expect(screen.getByTestId('console-trace-1')).toHaveAttribute('data-verdict', 'deny');
+});
+
+it('leaves an unknown-outcome run with the kit hop-derived stopped line', () => {
+  render(<DecisionFixture outcome={null} />);
+  expect(screen.getByTestId('now-line')).toHaveAttribute('data-state', 'stopped');
+  expect(screen.getByTestId('now-line')).toHaveTextContent('Stopped');
+  expect(screen.getByTestId('console-progress-status')).toHaveAttribute('data-state', 'refused');
+});
+
+function UnfinishedRun() {
+  const active = buildRun({
+    kind: 'tester', source: 'mock', runId: 'unfinished',
+    data: { passed: 1, total: 1, results: [{ id: 'full-flow', pass: true, title: 'Expected replay refusal', expected: 'refused', trace: [{ request: { method: 'POST', url: 'http://127.0.0.1/as/token' }, response: { status: 400, body: { error: 'invalid_grant' } } }] }] },
+  });
+  useRevealedHops({ hops: active.steps, runKey: active.runId });
+  const unfinished = { shown: active.steps, total: active.steps.length, revealed: active.steps.length, last: active.steps.at(-1), done: false, playing: false };
+  return <ConsoleRunView chat={{ turns: [], busy: false, guideEnabled: true, source: 'mock' }} shellBar={shellBar}
+    run={{ active, hops: active.steps, live: unfinished, selected: null, selectedTurnId: null }}
+    destination="console" onSend={async () => null} />;
+}
+
+it('does not announce completion while a PERMIT run is unfinished', () => {
+  render(<UnfinishedRun />);
+  expect(screen.getByTestId('now-line')).toHaveAttribute('data-state', 'paused');
+  expect(screen.getByTestId('now-line')).toHaveTextContent('Paused');
+  expect(screen.getByTestId('now-line')).not.toHaveTextContent('Overall run complete');
+  expect(screen.getByTestId('console-progress-status')).toHaveAttribute('data-state', 'complete');
 });
 
 function PendingPicker({ onResolve, onSend }) {

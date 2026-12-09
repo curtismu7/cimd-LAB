@@ -71,6 +71,18 @@ it('canonical Console groups repeated tester arcs into one readable corridor wit
   for (const hop of hops) expect(screen.getByTestId(`console-trace-${hop.n}`)).toBeInTheDocument();
 });
 
+it('documents the kit gap: actor-description graph bypasses the grouped request corridor', () => {
+  // TopologyView.jsx:376 enables grouping only when no graph is supplied. The lab uses the supported
+  // graph to correct the actor descriptions; no canonical source or CSS is patched to mask the tradeoff.
+  const hops = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, from: 'client', to: 'authorization-server', kind: 'authorize-decision', verdict: 'ok', title: `Recorded tester request ${i + 1}` }));
+  renderReadability({
+    graph: { nodes: [{ id: 'client', label: 'CIMD client', sub: 'Its metadata document is fetched' }, { id: 'authorization-server', label: 'Teaching authorization server', sub: 'The lab’s local teaching server' }], edges: hops.map(hop => ({ source: hop.from, target: hop.to })) },
+    run: { ...run, hops, shown: hops, live: { ...live, shown: hops } },
+  });
+  expect(screen.getAllByTestId(/^dk-label-/)).toHaveLength(6);
+  for (const hop of hops) expect(screen.getByTestId(`console-trace-${hop.n}`)).toBeInTheDocument();
+});
+
 it('overall PERMIT stays complete when the last expected tester hop is REFUSED', () => {
   expect(tester.outcome).toBe('PERMIT');
   expect(tester.steps).toHaveLength(2);

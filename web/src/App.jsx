@@ -289,7 +289,6 @@ export default function App() {
         </TopMenu></span></span>
         {tablist}
       </header>}
-      {tab === 'console' && tablist}
       {!presenter && info?.source === 'real' && realAuth.checked && realAuth.available && !realAuth.subject && (
         <PfSignIn open={signInOpen} onClose={() => setSignInOpen(false)} onSignedIn={(data) => { setRealAuth((x) => ({ ...x, subject: data.subject ?? null })); setSignInOpen(false); }} />
       )}
