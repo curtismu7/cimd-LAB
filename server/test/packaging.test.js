@@ -155,31 +155,54 @@ test('deploy refuses an IMAGE containing & | or \\ with an accurate message', ()
   assert.match(deploy({ ...VALUES, IMAGE: 'registry.invalid/x y:1' }).err, /IMAGE must be a plain reference/);
 });
 
-test('the hosted deployment names no secret and the repo carries no hosts other than client.dev, *.example, *.invalid', () => {
-  const env = read('k8s/deployment.yaml');
-  assert.doesNotMatch(env.replace(/^#.*$/gm, ''), /password|secretKeyRef|client_secret|api[_-]?key/i);
-  // Test files carry hostile fixtures (private and metadata addresses) on purpose, so only shipped files are scanned.
-  // Only these exact vendored, pinned packages are skipped: diagram-kit files name github.com and the copied brand detector lists retired names/hosts.
+function repoFiles(repoRoot = root) {
   const skip = new Set(['node_modules', '.git', 'dist', 'test']);
-  const vendoredPaths = new Set(['web/src/diagram-kit', 'server/src/brand', 'web/src/brand'].map((p) => path.join(root, ...p.split('/'))));
-  const hosts = new Set();
-  const where = new Map();
+  const vendoredPaths = new Set(['web/src/diagram-kit', 'web/src/agent-run', 'web/src/evidence', 'web/src/console-shell', 'web/src/console-story', 'web/src/error-boundary', 'server/src/brand', 'web/src/brand'].map((p) => path.join(repoRoot, ...p.split('/'))));
+  const files = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (skip.has(e.name)) continue;
       const p = path.join(dir, e.name);
       if (vendoredPaths.has(p)) continue;
+      // A sibling checkout (CI's pinned Console kit) is outside this repo and
+      // must not make the host scan depend on another project's contents.
+      if (e.isDirectory() && fs.existsSync(path.join(p, '.git'))) continue;
       if (e.isDirectory()) walk(p);
       else if (/\.(js|jsx|json|md|ya?ml|sh|mjs|html)$/.test(e.name) && e.name !== 'package-lock.json' && !/\.test\./.test(e.name) && !/\.live\.environment\.json$/.test(e.name)) {
-        for (const m of fs.readFileSync(p, 'utf8').matchAll(/https?:\/\/([a-z0-9][a-z0-9.-]*)/gi)) {
-          const h = m[1].toLowerCase();
-          hosts.add(h);
-          where.set(h, [...(where.get(h) ?? []), path.relative(root, p)]);
-        }
+        files.push(p);
       }
     }
   };
-  walk(root);
+  walk(repoRoot);
+  return files;
+}
+
+test('the repository host inventory stops at sibling checkouts but still scans this repository', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cimd-repo-boundary-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'console-source'));
+    fs.writeFileSync(path.join(tmp, 'console-source', '.git'), 'gitdir: /outside-this-repository');
+    fs.writeFileSync(path.join(tmp, 'console-source', 'other.md'), 'https://not-the-cimd-repository.invalid');
+    fs.mkdirSync(path.join(tmp, 'own'));
+    fs.writeFileSync(path.join(tmp, 'own', 'source.md'), 'https://client.example');
+    assert.deepEqual(repoFiles(tmp).map((p) => path.relative(tmp, p)), [path.join('own', 'source.md')]);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('the hosted deployment names no secret and the repo carries no hosts other than client.dev, *.example, *.invalid', () => {
+  const env = read('k8s/deployment.yaml');
+  assert.doesNotMatch(env.replace(/^#.*$/gm, ''), /password|secretKeyRef|client_secret|api[_-]?key/i);
+  // Test files carry hostile fixtures (private and metadata addresses) on purpose, so only shipped files are scanned.
+  // Only these exact vendored, pinned packages are skipped: diagram-kit files name github.com and the copied brand detector lists retired names/hosts.
+  const hosts = new Set();
+  const where = new Map();
+  for (const p of repoFiles()) {
+    for (const m of fs.readFileSync(p, 'utf8').matchAll(/https?:\/\/([a-z0-9][a-z0-9.-]*)/gi)) {
+      const h = m[1].toLowerCase();
+      hosts.add(h);
+      where.set(h, [...(where.get(h) ?? []), path.relative(root, p)]);
+    }
+  }
   // IP literals are the tester's deliberate private-address cases; 'user' is the userinfo part of its credentials-in-URL case.
   const allowed = (h) => /^[0-9.]+$/.test(h) || h === 'user' || h === 'client.dev' || h === 'raw.githubusercontent.com' || h === 'localhost' || h === '127.0.0.1' || h.endsWith('.example') || h.endsWith('.invalid') || h === 'local.ping-devops.com' || h.endsWith('.local.ping-devops.com');
   // This app's own hosted address may be recorded in the two documents that must name it (README and the shelf entry), never in code.

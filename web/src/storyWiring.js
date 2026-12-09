@@ -74,8 +74,8 @@ export function createHost({ win = window, doc = document, settleMs = 400 } = {}
       }
     },
     switchTab(tab) {
-      const el = q(`button#tab-${tab}`);
-      if (el && el.getAttribute('aria-selected') !== 'true') el.click();
+      const el = q(`[data-testid="nav-${tab}"]`);
+      if (el && el.getAttribute('aria-current') !== 'page') el.click();
     },
     assetUrl: () => null,   // no screenshot ships; a slide is text-only
     dispose() { win.removeEventListener('cimd:run-start', onStart); win.removeEventListener('cimd:run-end', onEnd); win.removeEventListener('cimd:reset', onReset); timers.forEach(clearTimeout); timers.clear(); waiters.clear(); watchers.clear(); },

@@ -26,13 +26,13 @@ describe('presenter mode keys', () => {
   const press = (key, init = {}, target = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
   const presenting = () => screen.getByTestId('presenter').getAttribute('aria-pressed') === 'true';
   const learn = async () => {
-    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+    await userEvent.click(screen.getByTestId('nav-learn'));
     return screen.findByRole('heading', { name: 'What CIMD is' });
   };
 
   it('P toggles presenter mode (either case), Esc leaves it, and there is still no banner', async () => {
     render(<App />);
-    await screen.findByRole('heading', { name: 'Chat with the agent' });
+    await screen.findByRole('region', { name: 'Agent' });
     expect(presenting()).toBe(false);
     press('p');
     expect(presenting()).toBe(true);
@@ -94,100 +94,105 @@ describe('tabs and cross-cutting chrome', () => {
     expect(modal).toHaveTextContent('MOCK');
     expect(modal).toHaveTextContent(MODE_LINES.mock);
     expect(document.querySelector('.page > .banner')).toBeNull();
-    expect(await screen.findByRole('heading', { name: 'Chat with the agent' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'PingFederate as server' }));
+    expect(await screen.findByRole('region', { name: 'Agent' })).toBeInTheDocument();
+    await user.click(screen.getByTestId('nav-pf'));
     expect(await screen.findByRole('heading', { name: /PingFederate as the authorization server/ })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Lab as server' }));
+    await user.click(screen.getByTestId('nav-lab'));
     expect(await screen.findByRole('heading', { name: /The lab as the authorization server/ })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Talk track' }));
+    await user.click(screen.getByTestId('nav-talk'));
     expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
     await user.click(screen.getByTestId('presenter'));
     expect(document.querySelector('.page > .banner')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset the lab' })).toBeNull();
     expect(screen.getByTestId('mode')).toBeInTheDocument();
   });
 
   it('omits the version control while keeping the neighboring header actions', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Chat with the agent' });
+    await screen.findByRole('region', { name: 'Agent' });
     expect(screen.queryByTestId('version')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
     expect(screen.getByTestId('view-menu')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Postman' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset the lab' })).toBeInTheDocument();
+    expect(screen.getByTestId('help-menu')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Menu' }));
     const sheet = within(screen.getByTestId('menu-sheet'));
     expect(sheet.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
-    expect(sheet.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: 'Reset the lab' })).toBeInTheDocument();
   });
 
   it('Reset calls POST /api/reset', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await user.click(screen.getByRole('button', { name: 'Reset the lab' }));
     expect(fetch).toHaveBeenCalledWith('/api/reset', expect.objectContaining({ method: 'POST' }));
   });
 });
 
-describe('tablist follows the ARIA tab pattern', () => {
-  // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
+describe('shared header navigation', () => {
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
-  const names = ['Agent chat', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
-  const tab = (name) => screen.getByRole('tab', { name });
+  const names = ['Agent Console', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
 
-  it('only the selected tab is in the tab order, and the panel is labelled by it', async () => {
-    render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Chat with the agent' })); // the panel is in
-    expect(document.getElementById('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-chat');
-    expect(document.querySelector('#tabpanel').tagName).toBe('MAIN'); // no tabpanel role: axe aria-allowed-role refuses it on <main>
-    for (const name of names) expect(tab(name)).toHaveAttribute('tabindex', name === 'Agent chat' ? '0' : '-1');
-    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
-    expect(tab('Talk track')).toHaveAttribute('aria-selected', 'false');
-    expect(tab('Agent chat')).toHaveAttribute('aria-controls', 'tabpanel');
-  });
-
-  it('ArrowRight and ArrowLeft move focus and select, wrapping at the ends', async () => {
+  it('marks one current page, has one header, and labels ordinary workflow landmarks', async () => {
     const user = userEvent.setup();
     render(<App />);
-    tab('Agent chat').focus();
-    await user.keyboard('{ArrowRight}{ArrowRight}');
-    expect(tab('PingFederate as server')).toHaveFocus();
-    expect(tab('PingFederate as server')).toHaveAttribute('aria-selected', 'true');
-    expect(tab('PingFederate as server')).toHaveAttribute('tabindex', '0');
-    expect(tab('Learn')).toHaveAttribute('tabindex', '-1');
-    expect(await screen.findByRole('heading', { name: /PingFederate as the authorization server/ })).toBeInTheDocument();
-    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
-    expect(tab('Talk track')).toHaveFocus();
-    expect(tab('Talk track')).toHaveAttribute('aria-selected', 'true');
-    await user.keyboard('{ArrowRight}');
-    expect(tab('Agent chat')).toHaveFocus();
-    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('region', { name: 'Agent' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
+    const nav = screen.getByRole('navigation', { name: 'Lab sections' });
+    expect(within(nav).getAllByRole('link').map(link => link.textContent)).toEqual(names);
+    expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('nav-learn')).not.toHaveAttribute('aria-current');
+    await user.click(screen.getByTestId('nav-learn'));
+    expect(await screen.findByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-learn')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('main', { name: 'Learn' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
   });
 
-  it('Home and End jump to the first and last tab', async () => {
+  it('keeps the one controlled composer and its draft on Stories, Talk track and back', async () => {
     const user = userEvent.setup();
     render(<App />);
-    tab('Agent chat').focus();
-    await user.keyboard('{End}');
-    expect(tab('Talk track')).toHaveFocus();
-    expect(tab('Talk track')).toHaveAttribute('aria-selected', 'true');
+    const input = await screen.findByTestId('composer-input');
+    await user.type(input, 'Keep my draft');
+    for (const view of ['nav-stories', 'nav-talk', 'nav-chat']) {
+      await user.click(screen.getByTestId(view));
+      expect(screen.getAllByTestId('composer-input')).toHaveLength(1);
+      expect(screen.getByTestId('composer-input')).toBe(input);
+      expect(input).toHaveValue('Keep my draft');
+      expect(screen.getByTestId('composer-send')).toHaveClass('primary');
+      if (view !== 'nav-chat') {
+        await user.click(screen.getByTestId('presenter'));
+        expect(screen.getByTestId('composer-input')).toBe(input);
+        expect(screen.getByTestId('composer-input')).not.toBeVisible();
+        expect(document.querySelector('.ca-agent-host')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.queryByRole('region', { name: 'Agent' })).toBeNull();
+        await user.click(screen.getByTestId('presenter'));
+        expect(screen.getByTestId('composer-input')).toBeVisible();
+      }
+    }
+    await user.click(screen.getByTestId('nav-learn'));
+    expect(screen.getByTestId('composer-input')).not.toBeVisible();
+    expect(document.querySelector('.ca-agent-host')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('region', { name: 'Agent' })).toBeNull();
+    await user.click(screen.getByTestId('nav-chat'));
+    expect(screen.getByTestId('composer-input')).toBe(input);
+    expect(input).toHaveValue('Keep my draft');
+  });
+
+  it('all destinations are keyboard-focusable links and the phone sheet has the same destinations', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('region', { name: 'Agent' });
+    expect(screen.getByTestId('nav-talk')).not.toHaveAttribute('tabindex');
+    await user.click(screen.getByTestId('nav-talk'));
     expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
-    await user.keyboard('{Home}');
-    expect(tab('Agent chat')).toHaveFocus();
-    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('heading', { name: 'Chat with the agent' })).toBeInTheDocument();
-  });
-
-  it('other keys do nothing, and a click still selects and takes the tab stop', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    tab('Agent chat').focus();
-    await user.keyboard('a');
-    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
-    await user.click(tab('Lab as server'));
-    expect(tab('Lab as server')).toHaveAttribute('tabindex', '0');
-    expect(tab('Learn')).toHaveAttribute('tabindex', '-1');
+    await user.click(screen.getByTestId('menu-button'));
+    expect(screen.getByTestId('sheet-nav-chat')).toHaveAttribute('href', '#chat');
+    await user.click(screen.getByTestId('sheet-nav-chat'));
+    expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByTestId('menu-sheet')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('agent-column')).toHaveLength(1);
   });
 });
 
@@ -261,7 +266,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
       return json({ ok: true });
     }));
     render(<App />);
-    await screen.findByRole('heading', { name: 'Chat with the agent' });
+    await screen.findByRole('region', { name: 'Agent' });
     await act(async () => {});
     expect(screen.queryByTestId('mode-modal')).toBeNull();
     release();
@@ -275,7 +280,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
       return json({ ok: true });
     }));
     render(<App />);
-    await screen.findByRole('heading', { name: 'Chat with the agent' });
+    await screen.findByRole('region', { name: 'Agent' });
     await act(async () => {});
     expect(screen.queryByTestId('mode-modal')).toBeNull();
   });
@@ -288,7 +293,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
     expect(screen.queryByTestId('mode-modal')).toBeNull();
     first.unmount();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Chat with the agent' });
+    await screen.findByRole('region', { name: 'Agent' });
     expect(screen.queryByTestId('mode-modal')).toBeNull();
   });
 
@@ -307,7 +312,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
   it('no banner paragraph remains anywhere on the page', async () => {
     configAs('local');
     render(<App />);
-    await screen.findByRole('heading', { name: 'Chat with the agent' });
+    await screen.findByRole('region', { name: 'Agent' });
     expect(document.querySelector('.banner')).toBeNull();
     expect(screen.queryByText(/PingFederate parts use real PingFederate/, { selector: '.banner' })).toBeNull();
   });

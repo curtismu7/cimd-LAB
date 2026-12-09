@@ -339,21 +339,21 @@ describe('H2 2026 tab inside the app', () => {
     render(<App />);
     expect(TABS.map((t) => t.id)).toEqual(['chat', 'learn', 'pf', 'lab', 'h2', 'stories', 'talk']);
     for (const tab of TABS) {
-      await user.click(screen.getByRole('tab', { name: tab.label }));
+      await user.click(screen.getByRole('link', { name: tab.label }));
       expect(document.querySelector('.page > .banner')).toBeNull(); // the page-wide banner is gone on every tab
     }
     expect(MODE_LINES.mock).toMatch(/UNVERIFIED on our tenant/);
     expect(MODE_LINES.real).toMatch(/UNVERIFIED on our tenant/);
     expect(MODE_LINES.hosted).toMatch(/UNVERIFIED on our tenant/);
     expect(screen.getByTestId('mode')).toHaveTextContent(MODE_PF);
-    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
+    await user.click(screen.getByRole('link', { name: 'CIMD on the MCP gateway' }));
     expect(screen.getByTestId('mode')).toHaveTextContent(MODE_H2);
     expect(MODE_H2).toMatch(/not PingFederate/);
-    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
+    await user.click(screen.getByRole('link', { name: 'CIMD on the MCP gateway' }));
     await screen.findByTestId('mock-table');
     await user.click(screen.getByRole('button', { name: /^Live/ }));
     expect(screen.getByRole('button', { name: /^Live/ })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await user.click(screen.getByRole('button', { name: 'Reset the lab' }));
     await screen.findByTestId('mock-table');
     expect(screen.getByRole('button', { name: 'Mock' })).toHaveAttribute('aria-pressed', 'true');
     // presenter mode keeps the H2 tab's own banner and the tab

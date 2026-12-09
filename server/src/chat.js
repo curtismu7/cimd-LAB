@@ -70,7 +70,7 @@ export function pfChatResult(result, { source, runId = null } = {}) {
   return {
     kind: 'pf-probe', source, runId, observationKind: 'probe',
     text: `${descriptions[result.verdict]} The fixed public client.dev preset was used.`,
-    steps: [{ title: 'PingFederate authorize probe', label: 'Response from PingFederate', detail: `${result.verdict}${result.status ? ` · HTTP ${result.status}` : ''}. Starts from an authorize request with S256 PKCE; no browser sign-in follows it.` }],
+    steps: [{ title: 'PingFederate authorize probe', label: 'Response from PingFederate', detail: `${result.verdict}${result.status ? ` · HTTP ${result.status}` : ''}. Starts from an authorize request with S256 PKCE; no browser sign-in follows it.`, ...(result.verdict === 'rejected' ? { ok: false } : {}), verdict: result.verdict, source: 'real', ...(Number.isInteger(result.status) ? { response: { status: result.status } } : {}) }],
   };
 }
 
@@ -85,7 +85,8 @@ export async function runChatAction({ source, tester, evaluator }) {
     label: source === 'real' ? 'Teaching server · response from the local lab' : 'Teaching server · lab response',
     text: `The loopback teaching-server tester finished: ${data.passed} of ${data.total} expected results matched. Passing means this lab behaved as its tester expected—not that a product gateway is compatible.`,
     summary: { passed: data.passed, total: data.total },
-    steps: data.results.slice(0, 64).map((row) => ({ title: String(row.title).slice(0, 300), label: row.pass === true ? 'PASS · lab response' : 'FAIL · lab response', detail: `Expected: ${String(row.expected).slice(0, 400)}. Got: ${String(row.got ?? 'HTTP 200 with a consent request').slice(0, 400)}.` })),
+    // Executed against this lab's loopback teaching server, not PingFederate or another external product.
+    steps: data.results.slice(0, 64).map((row) => ({ title: String(row.title).slice(0, 300), label: row.pass === true ? 'PASS · lab response' : 'FAIL · lab response', detail: `Expected: ${String(row.expected).slice(0, 400)}. Got: ${String(row.got ?? 'HTTP 200 with a consent request').slice(0, 400)}.`, ok: row.pass === true, source: 'lab' })),
     mode: source,
     runId: testerRun.runId || null,
     observationKind: 'tester',
@@ -105,7 +106,7 @@ export function gatewayChatResult(result, { source, runId = null } = {}) {
       ? 'The local simulation refused registration. This is the lab’s engine with its default input, not a response from a Ping gateway.'
       : `The local simulation registered through ${String(summary.via).toUpperCase()} using the default public example document. This is not a real gateway, real tool call, or proof of traceability on your tenant.`,
     summary: { outcome: summary.outcome, via: summary.via, reason: typeof summary.reason === 'string' ? summary.reason : null },
-    steps: first.steps.slice(0, 20).map((step) => ({ title: String(step.title).slice(0, 200), label: String(step.tag).slice(0, 100), detail: String(step.detail).slice(0, 1600), ok: step.ok === true })),
+    steps: first.steps.slice(0, 20).map((step) => ({ title: String(step.title).slice(0, 200), label: String(step.tag).slice(0, 100), detail: String(step.detail).slice(0, 1600), ok: step.ok === true, source: 'mock' })),
   };
 }
 

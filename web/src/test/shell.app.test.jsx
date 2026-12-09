@@ -38,25 +38,25 @@ beforeEach(() => {
 });
 
 const primaries = () => screen.queryAllByRole('button').filter((b) => b.classList.contains('primary'));
-const open = async (user, name) => { await user.click(screen.getByRole('tab', { name })); };
+const open = async (user, name) => { await user.click(screen.getByRole('link', { name })); };
 
 describe('app shell', () => {
-  it('one shell bar holds the app name (h1), the tablist and the controls; the page below it starts with the main panel (no banner)', async () => {
+  it('one shell bar holds the linked app name, navigation and controls; the Console below it has no banner', async () => {
     const { container } = render(<App />);
-    await screen.findByRole('heading', { name: 'Chat with the agent' });
-    expect(screen.getByRole('tab', { name: 'Agent chat', selected: true })).toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'CIMD Agent Console' });
+    expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page');
     const bar = container.querySelector('header.shell-bar');
-    expect(container.querySelectorAll('header')).toHaveLength(1);
-    expect(bar.querySelector('h1')).toHaveTextContent('CIMD Lab');
-    expect(bar.querySelector('.shell-brand').textContent).toBe('CIMD Lab');
-    expect(bar.querySelector('[role="tablist"]')).not.toBeNull();
-    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset' }));
+    expect(container.querySelectorAll('header.shell-bar')).toHaveLength(1);
+    expect(bar.querySelector('h1')).toBeNull();
+    expect(bar.querySelector('.shell-brand')).toHaveTextContent('CIMD Lab');
+    expect(bar.querySelector('nav[aria-label="Lab sections"]')).not.toBeNull();
+    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset the lab' }));
     expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('presenter'));
     expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('view-menu'));
-    const page = container.querySelector('.page');
+    const page = container.querySelector('.console-shell-page');
     expect(page.querySelector('.banner')).toBeNull();
-    expect(page.querySelector('.page-region').firstElementChild).toHaveAttribute('data-testid', 'mode');
-    expect(page.querySelector('main')).not.toBeNull();
+    expect(screen.getByRole('main', { name: 'CIMD Agent Console' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Agent' })).toBeInTheDocument();
   });
 
   it('the Mock / Real toggle sits in the shell bar once the server has answered', async () => {

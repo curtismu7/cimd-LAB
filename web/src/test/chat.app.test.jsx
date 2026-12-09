@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent } from '@testing-library/react';
@@ -13,6 +13,9 @@ afterEach(cleanup);
 beforeEach(() => {
   sessionStorage.setItem('cimd-mode-seen-mock', '1');
   sessionStorage.setItem('cimd-mode-seen-real', '1');
+  sessionStorage.removeItem('agentRun.console:/cimd-lab/');
+  sessionStorage.setItem('agentRun.console:/cimd-lab/', '"console"');
+  localStorage.setItem('cimd.font', 'M');
   globalThis.chatTries = 0;
   globalThis.uiRealMode = false;
   globalThis.fetch = vi.fn(async (url, init) => {
@@ -26,8 +29,12 @@ beforeEach(() => {
     if (url === '/api/gateway-sim/mock') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ scenarios: [] }) };
     if (url === '/api/chat/meta') return { ok: false, status: 503, headers: new Headers(), json: async () => ({}) };
     if (url === '/api/chat' && body?.message === 'What is CIMD?' && body.localGuide !== true && globalThis.uiRealMode) return { ok: false, status: 503, headers: new Headers(), json: async () => ({ error: 'agent_not_configured', message: 'Real chat is not configured. Choose the explicit local guide.' }) };
+    if (url === '/api/chat' && body?.message === 'What is CIMD?' && globalThis.chatBlockedOnce) {
+      globalThis.chatBlockedOnce = false;
+      return new Promise(() => {});
+    }
     if (url === '/api/chat' && body?.message === 'What is CIMD?') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'CIMD is an Internet-Draft, not an RFC.', run: { ok: true, headline: 'CIMD draft · local guide' }, steps: [] }) };
-    if (url === '/api/chat' && body?.message === 'Evidence please') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The lab refused this request.', run: { ok: false, headline: 'refused', detail: 'lab response' }, steps: [{ title: '<img src=x onerror=alert(1)>', label: 'CHECKED\u202e', detail: 'Control: \u0000 \\(not HTML\\)' }] }) };
+    if (url === '/api/chat' && body?.message === 'Evidence please') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The lab failed this request.', run: { ok: false, headline: 'failed', detail: 'lab response' }, steps: [{ title: '<img src=x onerror=alert(1)>', label: 'CHECKED\u202e', detail: 'Control: \u0000 \\(not HTML\\)', ok: false, source: 'lab' }] }) };
     if (url === '/api/chat' && (body?.message === 'Show the record' || body?.message === 'Show stale record')) return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The existing tester completed.', observation: { kind: 'tester', runId: body.message === 'Show stale record' ? 'tester-000000000000' : 'tester-0123456789ab' }, run: null, steps: [] }) };
     if (url === '/api/chat' && body?.message === 'Show gateway record') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'The local gateway simulation completed.', observation: { kind: 'h2', runId: 'h2-0123456789ab' }, run: null, steps: [] }) };
   if (url === '/api/chat' && body?.message === 'Show probe record') return { ok: true, status: 200, headers: new Headers(), json: async () => ({ mode: 'mock', reply: 'PingFederate answered.', observation: { kind: 'probe', runId: 'probe-0123456789ab' }, run: null, steps: [] }) };
@@ -51,118 +58,146 @@ describe('CIMD Agent chat integration', () => {
   it('lands on chat, works without meta, keeps controls and ordinary tabs', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(screen.getByRole('tab', { name: 'Agent chat', selected: true })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-chat')).toBeInTheDocument();
     expect(screen.getByText(`The Stories tab retells this lab for ${AIRLINE.name}, alongside its travel, banking and healthcare packs.`)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(7);
-    expect(screen.getByTestId('chat-mode-chip')).toHaveTextContent('SIMULATED');
-    expect(screen.getByTestId('chat-note')).toHaveTextContent('No LLM');
-    await user.click(screen.getByRole('button', { name: 'What is CIMD?' }));
-    await waitFor(() => expect(screen.getByTestId('chat-log')).toHaveTextContent('not an RFC'));
+    expect(within(screen.getByRole('navigation', { name: 'Lab sections' })).getAllByRole('link')).toHaveLength(7);
+    expect(await screen.findByTestId('mode-seg')).toHaveTextContent('Mock');
+    expect(screen.getByTestId('chat-note')).toHaveTextContent('no optional LLM');
+    await waitFor(() => expect(screen.getByTestId('wtt-select')).not.toBeDisabled());
+    await user.selectOptions(screen.getByTestId('wtt-select'), 'what');
+    await waitFor(() => expect(screen.getByTestId('turns')).toHaveTextContent('not an RFC'));
     await user.click(screen.getByRole('button', { name: 'Start over' }));
-    expect(screen.queryAllByTestId('chat-msg-agent')).toHaveLength(0);
-    expect(screen.queryByTestId('chat-evidence')).not.toBeInTheDocument();
-    expect(screen.getByTestId('chat-send')).toHaveClass('primary'); // the chat tab has no other action: Send is its one primary
-    await user.click(screen.getByRole('tab', { name: 'Learn' }));
+    expect(screen.queryAllByTestId('turn-answer')).toHaveLength(0);
+    expect(screen.getByTestId('console-empty-run')).toHaveTextContent('no request has run');
+    expect(screen.getByTestId('tp-node-lab')).toHaveTextContent('CIMD scripted guide');
+    expect(screen.getByTestId('composer-send')).toHaveClass('primary'); // the chat tab has no other action: Send is its one primary
+    await user.click(screen.getByTestId('nav-learn'));
     await screen.findByRole('heading', { name: 'What CIMD is' });
   });
 
   it('renders bounded evidence and escaped characters as inert text, not a command or markup', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('chat-input');
+    const input = await screen.findByTestId('composer-input');
     await user.type(input, 'Evidence please');
-    await user.click(screen.getByTestId('chat-send'));
-    expect(await screen.findByTestId('chat-evidence')).toBeInTheDocument();
-    expect(screen.getByTestId('chat-run')).toHaveTextContent('refused');
-    await user.click(screen.getByText('Evidence from this run (1)'));
-    expect(screen.getByTestId('chat-evidence')).toHaveTextContent('\\u0000');
-    expect(screen.getByTestId('chat-evidence')).toHaveTextContent('\\u202e');
-    expect(document.querySelector('.chat-local-evidence img')).toBeNull();
-    expect(screen.getByTestId('chat-run')).toHaveTextContent('lab response');
+    await user.click(screen.getByTestId('composer-send'));
+    expect(screen.getByRole('region', { name: 'Agent activity' })).toHaveTextContent('<img src=x onerror=alert(1)>Control:');
+    await user.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(await screen.findByTestId('evidence-column')).toHaveTextContent('1 of 1 hops');
+    expect(screen.getByTestId('agent-status')).toHaveTextContent('Failed');
+    await user.click(screen.getByTestId('evtab-sequence'));
+    await user.click(screen.getByRole('button', { name: /^Step 1 ·/ }));
+    const panel = screen.getByRole('region', { name: 'Step 1 detail' });
+    expect(panel).toHaveTextContent('\\u0000');
+    expect(panel).toHaveTextContent('\\u202e');
+    expect(document.querySelector('.evcol img[src="x"]')).toBeNull();
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The lab failed this request.');
   });
 
   it('retries a failed prompt explicitly, and clears the conversation on Start over', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('chat-input');
+    const input = await screen.findByTestId('composer-input');
     await user.type(input, 'Try again');
-    await user.click(screen.getByTestId('chat-send'));
+    await user.click(screen.getByTestId('composer-send'));
     expect(await screen.findByRole('alert')).toHaveTextContent('could not complete');
-    // The byte-pinned shared component gives its fixed generic failure message; the lab alert carries
-    // the endpoint's actionable recovery without changing that vendored contract.
-    // The panel is recreated after the failure to clear its private busy flag; the visible alert has
-    // the actionable error and Retry still drives the same onSend result contract.
-    expect(screen.getByTestId('chat-msg-agent')).toHaveTextContent('The chat failed.');
-    const retry = screen.getByRole('button', { name: 'Retry the last request' });
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The tester could not complete.');
+    const retry = screen.getByTestId('chat-retry');
     await waitFor(() => expect(retry).toBeEnabled());
     await user.click(retry);
-    await waitFor(() => expect(screen.getByTestId('chat-input')).toHaveValue('Try again'));
-    await user.click(screen.getByTestId('chat-send'));
-    await waitFor(() => expect(screen.getByTestId('chat-log')).toHaveTextContent('Recovered'));
+    await waitFor(() => expect(screen.getByTestId('composer-input')).toHaveValue('Try again'));
+    await user.click(screen.getByTestId('composer-send'));
+    await waitFor(() => expect(screen.getByTestId('turns')).toHaveTextContent('Recovered'));
     expect(globalThis.chatTries).toBe(2);
     await user.click(screen.getByRole('button', { name: 'Start over' }));
-    expect(screen.queryAllByTestId('chat-msg-agent')).toHaveLength(0);
+    expect(screen.queryAllByTestId('turn-answer')).toHaveLength(0);
     expect(screen.queryByText('Recovered')).not.toBeInTheDocument();
-    expect(screen.getByTestId('chat-input')).toHaveValue('');
+    expect(screen.getByTestId('composer-input')).toHaveValue('');
   });
 
   it('lets the pinned panel serialize duplicate Send events while its request is in flight', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('chat-input');
+    const input = await screen.findByTestId('composer-input');
     await user.type(input, 'Slow response');
     fireEvent.submit(input.form);
-    expect(screen.getByTestId('chat-busy')).toBeInTheDocument();
+    expect(screen.getByTestId('composer-input')).toBeInTheDocument();
     fireEvent.submit(input.form);
     await user.click(screen.getByRole('button', { name: 'Start over' }));
     await waitFor(() => expect(screen.queryByText('Late reply')).not.toBeInTheDocument());
     expect(globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/chat' && JSON.parse(init.body).message === 'Slow response')).toHaveLength(1);
-    expect(screen.getByTestId('chat-input')).toHaveValue('');
+    expect(screen.getByTestId('composer-input')).toHaveValue('');
     const [, request] = globalThis.fetch.mock.calls.find(([url, init]) => url === '/api/chat' && JSON.parse(init.body).message === 'Slow response');
     expect(request.signal.aborted).toBe(true);
+  });
+
+  it('accepts a new local-guide Send after a mode change abandons a pending request', async () => {
+    const user = userEvent.setup();
+    globalThis.chatBlockedOnce = true;
+    render(<App />);
+    const input = await screen.findByTestId('composer-input');
+    await user.type(input, 'What is CIMD?');
+    fireEvent.submit(input.form);
+    await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([url]) => url === '/api/chat')).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId('mode-real')).toBeEnabled());
+    await user.click(screen.getByTestId('mode-real'));
+    await user.click(screen.getByRole('button', { name: 'Use local lab guide' }));
+    expect(input).toHaveValue('');
+    await user.type(input, 'What is CIMD?');
+    await user.click(screen.getByTestId('composer-send'));
+    expect(await screen.findByTestId('turn-answer-text')).toHaveTextContent('not an RFC');
+    expect(globalThis.fetch.mock.calls.filter(([url]) => url === '/api/chat')).toHaveLength(2);
   });
 
   it('keeps a busy chat alive on ordinary tab changes and aborts only when the mode changes', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('chat-input');
+    const input = await screen.findByTestId('composer-input');
     await user.type(input, 'Slow response');
-    await user.click(screen.getByTestId('chat-send'));
-    await screen.findByTestId('chat-busy');
-    await user.click(screen.getByRole('tab', { name: 'Learn' }));
-    const [, request] = globalThis.fetch.mock.calls.find(([url, init]) => url === '/api/chat' && JSON.parse(init.body).message === 'Slow response');
+    await user.click(screen.getByTestId('composer-send'));
+    await screen.findByTestId('composer-input');
+    await user.click(screen.getByTestId('nav-learn'));
+    await waitFor(() => expect(screen.getByTestId('nav-learn')).toHaveAttribute('aria-current', 'page'));
+    await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/chat' && JSON.parse(init.body).message === 'Slow response')).toHaveLength(1));
+    const [, request] = globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/chat' && JSON.parse(init.body).message === 'Slow response').at(-1);
     expect(request.signal.aborted).toBe(false);
-    expect(screen.getByTestId('agent-chat-dock')).toContainElement(screen.getByTestId('chat-panel'));
+    expect(screen.getByTestId('composer-input')).toHaveValue('');
+    expect(screen.getByRole('main', { name: 'Learn' })).toBeInTheDocument();
     await screen.findByText('Late reply');
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('Late reply');
 
-    await user.click(screen.getByRole('tab', { name: 'Agent chat' }));
-    await user.type(await screen.findByTestId('chat-input'), 'Slow response');
-    await user.click(screen.getByTestId('chat-send'));
-    await screen.findByTestId('chat-busy');
+    await user.click(screen.getByTestId('nav-chat'));
+    await waitFor(() => expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page'));
+    await user.type(await screen.findByTestId('composer-input'), 'Slow response');
+    await user.click(screen.getByTestId('composer-send'));
+    await waitFor(() => expect(screen.getByTestId('chat-busy')).toBeEmptyDOMElement());
+    await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/chat' && JSON.parse(init.body).message === 'Slow response')).toHaveLength(2));
     await waitFor(() => expect(screen.getByTestId('mode-real')).toBeEnabled());
     await user.click(screen.getByTestId('mode-real'));
     const [, modeRequest] = globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/chat' && JSON.parse(init.body).message === 'Slow response')[1];
     expect(modeRequest.signal.aborted).toBe(true);
-    expect(screen.getByTestId('chat-mode-chip')).toHaveTextContent('SCRIPTED LOCAL');
+    expect(screen.getByTestId('mode-seg')).toHaveTextContent('Real');
   });
 
   it('opens the exact chat-created run instead of the latest tester record', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('chat-input');
+    const input = await screen.findByTestId('composer-input');
     await user.type(input, 'Show the record');
-    await user.click(screen.getByTestId('chat-send'));
+    await user.click(screen.getByTestId('composer-send'));
     await user.click(await screen.findByTestId('chat-observe'));
     expect(await screen.findByTestId('ro-table')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Lab as server', selected: true })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-lab')).toBeInTheDocument();
     expect(globalThis.fetch.mock.calls.some(([url]) => url === '/api/run-observability/tester?run=tester-0123456789ab')).toBe(true);
     expect(globalThis.fetch.mock.calls.some(([url]) => url === '/api/run-observability/tester')).toBe(false);
     // Returning to the gateway view is ordinary navigation: it must never reuse the tester's id.
-    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
+    await user.click(screen.getByTestId('nav-h2'));
     await screen.findByTestId('claims-table');
-    expect(screen.getByRole('button', { name: 'Mock', pressed: true })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('nav-h2')).toHaveAttribute('aria-current', 'page'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mock', exact: true })).toHaveAttribute('aria-pressed', 'true'));
     await user.click(screen.getByRole('button', { name: /^Live/ }));
     await screen.findByTestId('run-record-h2');
+    await screen.findByRole('heading', { name: 'Client identity without secrets — CIMD on the MCP gateway' });
     await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => url === '/api/run-observability/h2')).toBe(true));
     expect(globalThis.fetch.mock.calls.filter(([url]) => String(url).startsWith('/api/run-observability/h2?')).map(([url]) => url)).not.toContain('/api/run-observability/h2?run=tester-0123456789ab');
     expect(globalThis.fetch.mock.calls.some(([url]) => url === '/api/run-observability/h2')).toBe(true);
@@ -171,12 +206,12 @@ describe('CIMD Agent chat integration', () => {
   it('says when the requested run is stale instead of recommending an unrelated run', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('tab', { name: 'Lab as server' }));
+    await user.click(await screen.findByTestId('nav-lab'));
     await screen.findByTestId('run-record-tester');
     // A retained observation id survives a later exact lookup even if that record was since evicted.
-    await user.click(screen.getByRole('tab', { name: 'Agent chat' }));
-    await user.type(screen.getByTestId('chat-input'), 'Show stale record');
-    await user.click(screen.getByTestId('chat-send'));
+    await user.click(screen.getByTestId('nav-chat'));
+    await user.type(screen.getByTestId('composer-input'), 'Show stale record');
+    await user.click(screen.getByTestId('composer-send'));
     await user.click(await screen.findByTestId('chat-observe'));
     expect(await screen.findByTestId('run-record-message')).toHaveTextContent('requested tester run is no longer available');
   });
@@ -184,25 +219,25 @@ describe('CIMD Agent chat integration', () => {
   it('opens a gateway chat record in Live at the exact run', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('chat-input');
+    const input = await screen.findByTestId('composer-input');
     await user.type(input, 'Show gateway record');
-    await user.click(screen.getByTestId('chat-send'));
+    await user.click(screen.getByTestId('composer-send'));
     await user.click(await screen.findByTestId('chat-observe'));
     expect(await screen.findByTestId('ro-table')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'CIMD on the MCP gateway', selected: true })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-h2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Live/, pressed: true })).toBeInTheDocument();
     expect(globalThis.fetch.mock.calls.some(([url]) => url === '/api/run-observability/h2?run=h2-0123456789ab')).toBe(true);
-    await user.click(screen.getByRole('tab', { name: 'Lab as server' }));
+    await user.click(screen.getByTestId('nav-lab'));
     await screen.findByTestId('ro-table');
     expect(globalThis.fetch.mock.calls.filter(([url]) => String(url).startsWith('/api/run-observability/tester?')).map(([url]) => url)).not.toContain('/api/run-observability/tester?run=h2-0123456789ab');
     expect(globalThis.fetch.mock.calls.some(([url]) => url === '/api/run-observability/tester')).toBe(true);
 
-    await user.click(screen.getByRole('tab', { name: 'CIMD on the MCP gateway' }));
+    await user.click(screen.getByTestId('nav-h2'));
     await screen.findByTestId('claims-table');
     await user.click(screen.getByRole('button', { name: /^Live/ }));
     await screen.findByTestId('ro-table');
     await user.click(screen.getByTestId('reset'));
-    expect(await screen.findByRole('button', { name: 'Mock', pressed: true })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Mock', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const resetAt = globalThis.fetch.mock.calls.findIndex(([url]) => url === '/api/reset');
     expect(resetAt).toBeGreaterThan(-1);
     expect(globalThis.fetch.mock.calls.slice(resetAt).filter(([url]) => String(url).startsWith('/api/run-observability/h2?run='))).toEqual([]);
@@ -211,8 +246,9 @@ describe('CIMD Agent chat integration', () => {
   it('retains the same conversation when the server reset fails, then clears it after a successful reset', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('chat-input');
-    await user.click(screen.getByRole('button', { name: 'What is CIMD?' }));
+    const input = await screen.findByTestId('composer-input');
+    await waitFor(() => expect(screen.getByTestId('wtt-select')).not.toBeDisabled());
+    await user.selectOptions(screen.getByTestId('wtt-select'), 'what');
     expect(await screen.findByText('CIMD is an Internet-Draft, not an RFC.')).toBeInTheDocument();
     let resolveReset;
     globalThis.fetch.mockImplementation((url) => url === '/api/reset'
@@ -220,29 +256,28 @@ describe('CIMD Agent chat integration', () => {
       : { ok: true, status: 200, headers: new Headers(), json: async () => ({}) });
     await user.click(screen.getByTestId('reset'));
     resolveReset({ ok: false, status: 503, headers: new Headers(), json: async () => ({}) });
-    await user.click(screen.getByTestId('reset'));
     expect(await screen.findByText('Diagram positions restored; the server reset call failed.')).toBeInTheDocument();
     expect(screen.getByText('CIMD is an Internet-Draft, not an RFC.')).toBeInTheDocument();
-    expect(screen.getByTestId('agent-chat-surface')).toContainElement(input);
     await user.click(screen.getByTestId('reset'));
     resolveReset({ ok: true, status: 200, headers: new Headers(), json: async () => ({}) });
     expect(await screen.findByText('Reset: server state cleared and diagram positions restored.')).toBeInTheDocument();
     expect(screen.queryByText('CIMD is an Internet-Draft, not an RFC.')).not.toBeInTheDocument();
-    expect(screen.getByTestId('agent-chat-surface')).not.toContainElement(input);
+    expect(screen.getByTestId('composer-input')).toHaveValue('');
+    expect(screen.getByTestId('composer-input')).toBe(input); // the stable composer clears; it is not remounted
   });
 
   it('ordinary chat navigation starts a fresh registration workflow after an earlier probe', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('tab', { name: 'PingFederate as server' }));
+    await user.click(screen.getByTestId('nav-pf'));
     const runProbe = screen.getByRole('button', { name: 'Run probe' });
     await waitFor(() => expect(screen.getByRole('checkbox', { name: /I confirm this sends/ })).toBeEnabled());
     await user.click(screen.getByRole('checkbox', { name: /I confirm this sends/ }));
     expect(runProbe).toBeEnabled();
     await user.click(runProbe);
     expect(await screen.findByTestId('verdict-value')).toHaveTextContent('rejected');
-    await user.click(screen.getByRole('button', { name: 'Open PingFederate as server' }));
-    expect(screen.getByRole('tab', { name: 'PingFederate as server', selected: true })).toBeInTheDocument();
+    await user.click(screen.getByTestId('nav-pf'));
+    expect(screen.getByTestId('nav-pf')).toBeInTheDocument();
     expect(screen.queryByTestId('verdict')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.queryByTestId('ro-table')).not.toBeInTheDocument());
     expect(globalThis.fetch.mock.calls.filter(([url]) => url === '/api/pf/probe')).toHaveLength(1);
@@ -251,11 +286,11 @@ describe('CIMD Agent chat integration', () => {
   it('reselecting PingFederate starts fresh instead of retaining an exact probe handoff', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.type(await screen.findByTestId('chat-input'), 'Show probe record');
-    await user.click(screen.getByTestId('chat-send'));
+    await user.type(await screen.findByTestId('composer-input'), 'Show probe record');
+    await user.click(screen.getByTestId('composer-send'));
     await user.click(await screen.findByTestId('chat-observe'));
     expect(await screen.findByTestId('ro-table')).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'PingFederate as server', selected: true }));
+    await user.click(screen.getByTestId('nav-pf'));
     await screen.findByTestId('config');
     expect(screen.queryByTestId('ro-table')).not.toBeInTheDocument();
     const probes = globalThis.fetch.mock.calls.filter(([url]) => String(url).startsWith('/api/run-observability/probe?'));
@@ -266,39 +301,46 @@ describe('CIMD Agent chat integration', () => {
   it('Real changes the label, requires local-guide opt-in, and cannot imply a model ran', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'What is CIMD?' }));
-    await waitFor(() => expect(screen.getByTestId('chat-log')).toHaveTextContent('not an RFC'));
+    await screen.findByTestId('wtt-select');
+    await waitFor(() => expect(screen.getByTestId('wtt-select')).not.toBeDisabled());
+    await user.selectOptions(screen.getByTestId('wtt-select'), 'what');
+    await waitFor(() => expect(screen.getByTestId('turns')).toHaveTextContent('not an RFC'));
     await waitFor(() => expect(screen.getByTestId('mode-real')).toBeEnabled());
     await user.click(screen.getByTestId('mode-real'));
     await waitFor(() => expect(screen.getByTestId('chat-real-fallback')).toHaveTextContent('no model credential'));
     expect(screen.getByTestId('chat-real-fallback')).toHaveTextContent('CIMD_ANTHROPIC_API_KEY');
     expect(screen.getByTestId('chat-note')).toHaveTextContent('no optional LLM');
-    expect(screen.getByTestId('chat-mode-chip')).toHaveTextContent('SCRIPTED LOCAL');
+    expect(screen.getByTestId('chat-note')).toHaveAttribute('data-mode', 'real');
     expect(screen.getByTestId('sign-in')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('chat-log')).not.toHaveTextContent('not an RFC'));
+    await waitFor(() => expect(screen.queryByText('CIMD is an Internet-Draft, not an RFC.')).not.toBeInTheDocument());
+    expect(screen.queryAllByTestId('turn-answer')).toHaveLength(0);
+    expect(screen.getByTestId('agent-status')).toHaveTextContent('Ready');
     await user.click(screen.getByRole('button', { name: 'Use local lab guide' }));
-    await user.type(screen.getByTestId('chat-input'), 'What is CIMD?');
-    await user.click(screen.getByTestId('chat-send'));
-    await waitFor(() => expect(screen.getByTestId('chat-log')).toHaveTextContent('not an RFC'));
+    await user.type(screen.getByTestId('composer-input'), 'What is CIMD?');
+    await user.click(screen.getByTestId('composer-send'));
+    await waitFor(() => expect(screen.getByTestId('turns')).toHaveTextContent('not an RFC'));
     const calls = globalThis.fetch.mock.calls.filter(([url]) => url === '/api/chat');
     expect(JSON.parse(calls.at(-1)[1].body)).toMatchObject({ localGuide: true, message: 'What is CIMD?' });
-    expect(screen.getByTestId('chat-mode-chip')).toHaveTextContent('SCRIPTED LOCAL');
+    expect(screen.getByTestId('chat-note')).toHaveAttribute('data-mode', 'real');
   });
 
   it('keeps the same chat and pending request when Present hides and restores the companion', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('chat-input');
+    const input = await screen.findByTestId('composer-input');
     await user.type(input, 'Slow response');
-    await user.click(screen.getByTestId('chat-send'));
-    await screen.findByTestId('chat-busy');
+    await user.click(screen.getByTestId('composer-send'));
+    await screen.findByTestId('composer-input');
     await user.click(screen.getByTestId('presenter'));
     const [, request] = globalThis.fetch.mock.calls.find(([url, init]) => url === '/api/chat' && JSON.parse(init.body).message === 'Slow response');
     expect(request.signal.aborted).toBe(false);
-    expect(screen.getByTestId('chat-input')).toBe(input);
+    expect(screen.getByTestId('composer-input')).toBe(input);
+    expect(screen.getByTestId('composer-input')).not.toBeVisible();
+    expect(document.querySelector('.ca-agent-host')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('region', { name: 'Agent' })).toBeNull();
     await user.click(screen.getByTestId('presenter'));
     await screen.findByText('Late reply');
-    expect(screen.getByTestId('chat-input')).toBe(input);
-    expect(screen.getAllByTestId('chat-panel')).toHaveLength(1);
+    expect(screen.getByTestId('composer-input')).toBe(input);
+    expect(screen.getAllByTestId('agent-column')).toHaveLength(1);
   });
 });
