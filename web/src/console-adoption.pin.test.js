@@ -79,31 +79,17 @@ const testHarnessAdapters = [
     expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
   });`, `  test("it clears its timer when it goes away", async () => {
     vi.useFakeTimers();
-    // Temporary exact-CI diagnostic; remove after identifying the unrelated timer.
-    const realSet = globalThis.setTimeout;
-    const realClear = globalThis.clearTimeout;
-    const calls = [];
-    globalThis.setTimeout = (fn, delay, ...args) => {
-      const stack = new Error("temporary timer diagnostic: create").stack;
-      const id = realSet(fn, delay, ...args);
-      calls.push({ op: "set", id, delay, stack });
-      console.log("CIMD_TIMER_DIAGNOSTIC " + JSON.stringify(calls.at(-1)));
-      return id;
-    };
-    globalThis.clearTimeout = (id) => {
-      console.log("CIMD_TIMER_DIAGNOSTIC " + JSON.stringify({ op: "clear", id, stack: new Error("temporary timer diagnostic: clear").stack }));
-      return realClear(id);
-    };
+    // Temporary exact-CI diagnostic: inspect the current fake clock, without changing scheduling.
+    const clock = globalThis.setTimeout.clock;
+    console.log("CIMD_TIMER_DIAGNOSTIC initial " + JSON.stringify({ timers: clock?.timers, jobs: clock?.jobs }));
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
     const { unmount } = render(<CopyButton text="x" />);
     await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
-    console.log("CIMD_TIMER_DIAGNOSTIC before assertion " + JSON.stringify(globalThis.setTimeout.clock?.timers));
+    console.log("CIMD_TIMER_DIAGNOSTIC before assertion " + JSON.stringify({ timers: clock?.timers, jobs: clock?.jobs }));
     expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
     unmount();
-    console.log("CIMD_TIMER_DIAGNOSTIC after unmount " + JSON.stringify(globalThis.setTimeout.clock?.timers));
+    console.log("CIMD_TIMER_DIAGNOSTIC after unmount " + JSON.stringify({ timers: clock?.timers, jobs: clock?.jobs }));
     expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
-    globalThis.setTimeout = realSet;
-    globalThis.clearTimeout = realClear;
   });`],
 ];
 const rewrites = new Map([
