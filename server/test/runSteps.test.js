@@ -59,6 +59,11 @@ test('PingFederate uses the response, distinguishes refusals from accepted repli
   assert.equal(accepted.steps[0].source, 'real');
   assert.equal(rejected.outcome, 'DENY');
   assert.equal(rejected.steps[0].verdict, 'deny');
+  const signInFailed = buildRun({ kind: 'pf-probe', data: { request: `${PF}/as/authorization.oauth2`, reachable: true, verdict: 'client-accepted-sign-in-failed', status: 302, authError: { error: 'access_denied' } }, source: 'real', runId: 'probe-sign-in-failed' });
+  assert.equal(signInFailed.outcome, null, 'client acceptance is not sign-in success');
+  assert.equal(signInFailed.decision, null);
+  assert.equal(signInFailed.steps[0].verdict, null);
+  assert.equal(signInFailed.steps[0].outcomeWord, 'NO OUTCOME');
   assert.equal(unreachable.outcome, null);
   assert.equal(unreachable.steps[0].verdict, 'error');
   assert.equal(unreachable.steps[0].response.status, null);

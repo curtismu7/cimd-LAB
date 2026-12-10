@@ -33,18 +33,27 @@ describe("return link", () => {
 
   it("?from=customer-agent: the strip is the first thing in the page (no banner), header Back in the tools", async () => {
     window.history.replaceState(null, "", "/?from=customer-agent&uc=UC43&vertical=banking");
-    window.location.hash = '#console';
-    sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
     render(<App />);
-    expect(screen.getByRole('tab', { name: 'Console' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
     const note = await screen.findByRole("note", NOTE);
-    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+    expect(screen.getByRole('main')).toHaveAttribute('data-testid', 'console-view');
+    expect(note).toHaveTextContent('Opened from Customer Agent LAB · UC43 · banking');
+    expect(document.querySelector(".console-shell-page > .return-link--strip")).toBe(note);
+    await userEvent.click(screen.getByRole('link', { name: 'Learn' }));
     await screen.findByRole("heading", { name: "What CIMD is" });
-    expect(note.textContent).toContain("UC43");
-    expect(document.querySelector(".page-region").firstElementChild).toBe(note);
+    expect(document.querySelector(".page-region > .return-link--strip")).toHaveTextContent('Opened from Customer Agent LAB · UC43 · banking');
     expect(document.querySelector(".banner")).toBeNull();
-    expect(document.querySelector(".shell-bar .shell-right button.return-link--header")).not.toBeNull();
-    expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(2);
+    expect(screen.getByTestId("return-link")).toHaveAttribute("href", "http://127.0.0.1:5603/?returned=cimd&uc=UC43");
+    expect(screen.getAllByRole("button", { name: "Back to Customer Agent LAB", exact: true })).toHaveLength(1);
+  });
+  it("the phone Menu supplies the same Back link instead of duplicating the strip's button", async () => {
+    window.history.replaceState(null, "", "/?from=customer-agent&uc=UC43&vertical=banking");
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("note", NOTE);
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    expect(screen.getByTestId("sheet-return-link")).toHaveAttribute("href", "http://127.0.0.1:5603/?returned=cimd&uc=UC43");
+    expect(screen.getAllByRole("button", { name: "Back to Customer Agent LAB", exact: true })).toHaveLength(1);
   });
   it("?from=ai-demo-standalone: the strip names AI Demo Standalone; Back goes to /ai-demo-standalone/", () => {
     window.history.replaceState(null, "", "/?from=ai-demo-standalone&uc=UC-NHI2");
@@ -57,8 +66,8 @@ describe("return link", () => {
     for (const q of ["/", "/?from=elsewhere&uc=UC43", "/?from=customer-agent&uc=%3Cb%3E", "/?from=customer-agent&uc=UC43&vertical=a%20b"]) {
       window.history.replaceState(null, "", q);
       render(<App />);
-      expect(screen.getByRole('tab', { name: 'Console' })).toHaveAttribute('aria-selected', 'true');
-      await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+      expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
+      await userEvent.click(screen.getByRole('link', { name: 'Learn' }));
       await screen.findByRole("heading", { name: "What CIMD is" });
       expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull();
       expect(screen.queryByRole("note", NOTE)).toBeNull();

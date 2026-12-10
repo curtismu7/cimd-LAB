@@ -7,6 +7,9 @@ import { actorOf, readsReal, txt } from "./lanes";
 // (a reply back to the caller, or a recorded 2xx/3xx answer). A refusal (4xx), hold, approval, failure (5xx or error) or skipped hop keeps its own word.
 const OTHER = { deny: ["Refused", "bad"], held: ["Held", "warn"], obligation: ["Needs approval", "warn"], error: ["Failed", "bad"], skip: ["Not run", "info"] };
 export function outcomeOf(h, hops) {
+  // CIMD's local-guide hop is a returned record, not an HTTP request: never imply that one was sent.
+  // A local probe's returned 2xx/3xx is recorded evidence, not authorization or sign-in success.
+  if (h.kind === "local-guide" && !OTHER[h.verdict] && (!h.response?.status || (h.response.status >= 200 && h.response.status < 400))) return ["Recorded", "info"];
   if (OTHER[h.verdict]) return OTHER[h.verdict];
   const call = callOf(h, hops);
   const status = Number(call.response?.status ?? h.response?.status);
@@ -21,8 +24,9 @@ export default function RunRecord({ hops = [], selected = null, onSelect }) {
   // Real only when every step that ran came from a real call (criterion 15); some real and some mock is Mixed, and each mock row says Simulated.
   const ran = hops.filter((h) => h.verdict !== "skip");
   const realCount = ran.filter((h) => h.source === "real").length;
+  const localCount = ran.filter((h) => h.kind === "local-guide" || h.source === "lab").length;
   const real = realCount > 0 && realCount === ran.length ? "true" : realCount > 0 ? "mixed" : "false";
-  const badge = real === "true" ? "Real" : real === "mixed" ? `Mixed: ${realCount} of ${ran.length} steps real` : "Simulated";
+  const badge = real === "true" ? "Real" : real === "mixed" ? `Mixed: ${realCount} of ${ran.length} steps real` : localCount === ran.length ? "Local lab" : "Simulated";
   const callCell = (h) => {
     const call = callOf(h, hops);
     if (call.kind === "answer") return `${statusOf(call) || "reply"} to ${answeredRef(call)}`;

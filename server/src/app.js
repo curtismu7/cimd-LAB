@@ -368,7 +368,11 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
           : pfChatResult(response.body, { source, runId: response.headers['x-run-id'] });
       if (answer.kind === 'error') return res.status(502).json({ error: 'lab_flow_failed', message: answer.text });
       const details = buildRun({ kind, data: response.body, source, runId: response.headers['x-run-id'] });
-      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: kind !== 'pf-probe' && details.outcome === 'PERMIT', kind, headline: kind === 'pf-probe' ? 'PingFederate · response received' : answer.label, detail: kind === 'pf-probe' ? response.body.verdict : kind === 'tester' && answer.summary ? `${answer.summary.passed} of ${answer.summary.total} matched` : answer.summary ? `${answer.summary.outcome}${answer.summary.via ? ` via ${answer.summary.via}` : ''}` : null, details }, steps: answer.steps ?? [], observation: answer.observationKind && answer.runId ? { kind: answer.observationKind, runId: answer.runId } : null });
+      const ok = kind === 'pf-probe'
+        ? response.body.verdict === 'accepted'
+        : kind === 'tester' ? details.outcome === 'PERMIT' && answer.summary?.passed === answer.summary?.total
+          : details.outcome === 'PERMIT' && answer.summary?.outcome !== 'refused';
+      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok, kind, headline: kind === 'pf-probe' ? 'PingFederate · response received' : answer.label, detail: kind === 'pf-probe' ? response.body.verdict : kind === 'tester' && answer.summary ? `${answer.summary.passed} of ${answer.summary.total} matched` : answer.summary ? `${answer.summary.outcome}${answer.summary.via ? ` via ${answer.summary.via}` : ''}` : null, details }, steps: answer.steps ?? [], observation: answer.observationKind && answer.runId ? { kind: answer.observationKind, runId: answer.runId } : null });
     }
     try {
       const answer = await createChatResponse(req.body.message, { source });

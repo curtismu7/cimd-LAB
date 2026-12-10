@@ -31,26 +31,29 @@ export const starterCastFor = (kind) => kind === 'gateway'
     ? [{ id: 'client', label: 'Lab tester' }, { id: 'authorization-server', label: 'Teaching authorization server' }]
     : kind === 'pf-probe'
       ? [{ id: 'client', label: 'CIMD client' }, { id: 'idp', label: 'PingFederate' }]
-      : [{ id: 'client', label: 'Client' }, 'idp', 'gateway'];
+      : kind === 'local-guide'
+        ? [{ id: 'page', label: 'Your request' }, { id: 'lab', label: 'CIMD scripted guide' }, { id: 'gateway', label: 'Local gateway simulation' }, { id: 'idp', label: 'PingFederate' }]
+        : [{ id: 'client', label: 'Client' }, 'idp', 'gateway'];
 
-function engineNotice(kind) {
+function engineNotice(kind, active) {
   if (kind === 'gateway') return 'Gateway: local deterministic simulation only. It has no Real path and makes no network call. Each recorded attempt is shown, including expected refused attempts.';
   if (kind === 'tester') return 'Lab as server: the tester checks expected allowed and refused cases. A REFUSED test hop can be an expected security check; Decision says whether the full consent → code → token sequence completed.';
   if (kind === 'pf-probe') return 'PingFederate: one explicit, confirmed authorize probe. Decision is the lab’s reading of its reply, never a product-reported decision. Unreachable and unclear replies have no ALLOWED/REFUSED decision.';
-  return 'Nothing has run yet; this is not a simulated result.';
+  return active?.kind === 'local-guide' ? 'Local guide: its returned steps are records, not invented HTTP calls or an authorization decision. Rich lab runs keep their own engine evidence and Decision.' : 'Nothing has run yet; this is not a simulated result.';
 }
 
 // The exact supplied active run is shared by Console and Details. No request is made here.
-export function RunEvidence({ turns = [], selectedTurnId = null, active, live, selected, onSelect, onOpenChat, onReplay }) {
-  const replay = onReplay ?? (() => { onSelect(null); live.replay(); });
+export function RunEvidence({ turns = [], selectedTurnId = null, active, live, selected, onSelect, onOpenChat, onReplay, saveTurns = true }) {
+  const hasReplay = Boolean(onReplay) || typeof live.replay === 'function';
+  const replay = onReplay ?? (hasReplay ? () => { onSelect(null); live.replay(); } : undefined);
   const noRunNotice = <div className="notice" data-tone="info" data-testid="details-no-run"><p className="notice__body">{selectedTurnId !== null && turns.some(turn => turn.id === selectedTurnId) ? 'This turn has no engine run yet. It may be waiting, may have failed, or may be an explanatory answer. Choose a run example to see actual evidence; earlier turns stay in the conversation.' : 'This conversation has no engine run yet. Ask a CIMD question here, or open Agent chat to run the teaching server, gateway simulation or a confirmed PingFederate probe. The earlier conversation is kept.'}</p></div>;
   return <EvidenceColumn key={active?.turnId ?? selectedTurnId ?? 'empty'} hops={active?.steps ?? []} shown={live.shown} selected={selected} onSelect={onSelect} onCloseDetail={() => onSelect(null)}
     decision={active?.decision ?? null} started={Boolean(active)} working={live.playing} runKey={active?.runId ?? ''}
-    onReplay={active ? replay : undefined} onSkip={live.skip} saveTurns={active ? [{ id: active.turnId, you: active.turn.message, text: active.turn.reply }] : []}
+    onReplay={active && replay ? replay : undefined} onSkip={live.skip} saveTurns={saveTurns && active ? [{ id: active.turnId, you: active.turn.message, text: active.turn.reply }] : []}
     real={active?.source === 'real'} labId="cimd-details" JsonView={JsonView}
     starterCast={starterCastFor(active?.kind)} tokenKinds={{}}
-    lead={<>{!active && noRunNotice}<div className="notice" data-tone="info" data-testid="engine-notice"><p className="notice__body">{engineNotice(active?.kind)}</p></div></>}
-    hint="Click a hop to inspect the actual request/response record."
+    lead={<>{!active && noRunNotice}<div className="notice" data-tone="info" data-testid="engine-notice"><p className="notice__body">{engineNotice(active?.kind, active)}</p></div></>}
+    hint={active?.kind === 'local-guide' ? 'Pick a returned step to see its detail. No API request or token is invented for local instructions.' : 'Click a hop to inspect the actual request/response record.'}
   ><p className="hint" data-testid="token-explanation">{EXPLANATIONS.tokens}</p></EvidenceColumn>;
 }
 

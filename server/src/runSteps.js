@@ -94,7 +94,7 @@ function probeSteps(result) {
     title: labels[result.verdict] ?? 'PingFederate response',
     label: 'Lab reading of the response; not a product-reported decision',
     detail: reachable ? text(result.excerpt, 600) : 'PingFederate did not answer. No acceptance or refusal is inferred.',
-    verdict: result.verdict === 'rejected' ? 'deny' : ['accepted', 'client-accepted-sign-in-failed'].includes(result.verdict) ? 'ok' : result.verdict === 'unreachable' ? 'error' : null,
+    verdict: result.verdict === 'rejected' ? 'deny' : result.verdict === 'accepted' ? 'ok' : result.verdict === 'unreachable' ? 'error' : null,
     request: { method: 'GET', url: text(result.request, 4096) },
     response: { status: validStatus(result.status), body: { verdict: result.verdict, authError: result.authError ?? null, location: result.location ?? null, excerpt: text(result.excerpt, 600) } },
     traceparent: text(result.traceparent, 100),
@@ -104,7 +104,7 @@ function probeSteps(result) {
 
 export function outcomeOf(result, kind) {
   if (kind === 'tester') return result?.results?.find(row => row.id === 'full-flow')?.pass === true ? 'PERMIT' : 'DENY';
-  if (kind === 'pf-probe') return ['accepted', 'client-accepted-sign-in-failed'].includes(result?.verdict) ? 'PERMIT' : result?.verdict === 'rejected' ? 'DENY' : null;
+  if (kind === 'pf-probe') return result?.verdict === 'accepted' ? 'PERMIT' : result?.verdict === 'rejected' ? 'DENY' : null;
   return result?.summary?.outcome === 'registered' ? 'PERMIT' : result?.summary?.outcome === 'refused' ? 'DENY' : null;
 }
 

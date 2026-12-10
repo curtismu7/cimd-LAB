@@ -3,6 +3,5 @@ MIT License, Copyright (c) Stytch. The rules are re-implemented in server/src/va
 additions (shared-secret refusal, PingFederate's fetch size limit, a working client_uri host check).
 The MIT licence text from that project applies to the ported rules.
 
-This lab includes elkjs 0.12.2 (Eclipse Layout Kernel,
-https://github.com/kieler/elkjs/tree/0.12.2), used unmodified under the Eclipse Public License 2.0
-(https://www.eclipse.org/legal/epl-2.0/).
+This lab includes elkjs 0.12.2 (Eclipse Layout Kernel, https://github.com/kieler/elkjs/tree/0.12.2),
+used unmodified under the Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/).

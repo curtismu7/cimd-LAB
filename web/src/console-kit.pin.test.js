@@ -8,16 +8,16 @@ const sha256 = (file) => createHash('sha256').update(readFileSync(path.join(root
 const readPins = (file) => readFileSync(path.join(root, file), 'utf8').split('\n')
   .filter(line => /^[0-9a-f]{64}\s/.test(line)).map(line => line.trim().split(/\s+/));
 
-// AI-DEMO-Standalone agent-run 70793b70df17c3a7f0b7d301cdb1a2440bd6f01d (#1219 and its included main);
-// evidence and top-menu remain c50a3e4cdf054321517ead9ab45bb485be22b20d (#1195).
+// AI-DEMO-Standalone Console kit and evidence c158c981435e20eaa5cad645f411a09dac91660e.
+// The shared shell is relocated to console-shell; the unrelated legacy top-menu remains untouched.
 // Unlike the pinned kit's source-path self-check, this runs in a standalone consumer.
 const manifests = {
-  'web/src/agent-run/agent-run.sha256': '74ddf5afc2f56c78d070089851552d8ae01c0fd9e57a6eac5192dd78059143c4',
-  'web/src/evidence/evidence.sha256': '6083dda84cf99a55e92e980d57e5d1585471ee32301458a6c06a8e712bb72070',
-  'web/src/top-menu/top-menu.sha256': 'd61e8bcd56d940a863c4d051ed8a5b2fc5ec745b8559d744c47f3a1975fee85e',
+  'web/src/agent-run/agent-run.sha256': 'c145093aede50bf98af3cc68738c3aeed8c71deaad19689a2e4e4873ea9b43a8',
+  'web/src/evidence/evidence.sha256': '2e74ebb6a8e5c0c2a6e5813d4b44a3003c866baff4fe3c02b43aa655792bcaca',
+  'web/src/console-shell/top-menu.sha256': '8f9564b0f739a5e8eb37d6b9ce126982e82edda83ad8e9bb66fe1a2b757c8e1d',
 };
 
-describe('Console shared kit is byte-identical to its merged canonical commit', () => {
+describe('Console shared kit matches its local reviewed pins', () => {
   for (const [manifest, canonicalHash] of Object.entries(manifests)) {
     it(`verifies every ${manifest} entry`, () => {
       expect(sha256(manifest)).toBe(canonicalHash);
@@ -29,6 +29,7 @@ describe('Console shared kit is byte-identical to its merged canonical commit', 
   it('includes the required Console branding asset', () => {
     const expected = '9ed3e12d52d4745f3bbecc5b2ab4922a3d0276fc1bd1121b385da72456269f2d';
     expect(sha256('web/src/top-menu/ping-identity.svg')).toBe(expected);
+    expect(sha256('web/src/console-shell/ping-identity.svg')).toBe(expected);
     expect(sha256('web/public/branding/ping-identity.svg')).toBe(expected);
   });
 });

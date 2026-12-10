@@ -29,7 +29,7 @@ describe('verification mark in the header', () => {
   it("shows this lab's own mark beside the Shelf link, and no other lab's", async () => {
     stubApi({ shelfUrl: 'http://shelf.example', demos: [{ id: 'other-lab', verification: mark('in-progress', 'In progress') }, { id: 'cimd-lab', verification: mark('verified', 'Verified', { note: 'Both directions run on the mock' }) }] });
     render(<App />);
-    await screen.findByRole('tablist', { name: 'Views' });
+    await screen.findByRole('navigation', { name: 'Lab sections' });
     const bar = within(await screen.findByTestId('top-menu'));
     expect(await bar.findByText('Verified')).toBeInTheDocument();
     expect(bar.getByRole('link', { name: 'Shelf' })).toBeInTheDocument();
@@ -42,7 +42,7 @@ describe('verification mark in the header', () => {
     for (const payload of [{ shelfUrl: 'http://shelf.example' }, { shelfUrl: 'http://shelf.example', demos: [{ id: 'cimd-lab', verification: null }] }, { shelfUrl: 'http://shelf.example', demos: [{ id: 'cimd-lab', verification: mark('none', 'None') }] }]) {
       stubApi(payload);
       const { unmount } = render(<App />);
-      await screen.findByRole('tablist', { name: 'Views' });
+      await screen.findByRole('navigation', { name: 'Lab sections' });
       const bar = within(await screen.findByTestId('top-menu'));
       expect(await bar.findByRole('link', { name: 'Shelf' })).toBeInTheDocument(); // the shelf answered, and still no badge
       expect(document.querySelector('.verify')).toBeNull();

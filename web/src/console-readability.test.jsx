@@ -114,10 +114,9 @@ it('canonical desktop Details does not wrap its Agent + Evidence in an extra fle
 });
 
 it('Console and Details keep the same CIMD brand', () => {
-  // Canonical 70793b70 retains the supplied lab shell in both destinations.
+  // Canonical c158c981 supplies its Ping Identity logo in Console and keeps the lab shell in Details.
   renderReadability();
-  expect(within(screen.getByTestId('shell-bar')).getByText('CIMD Lab')).toBeInTheDocument();
-  expect(screen.queryByRole('img', { name: 'Ping Identity' })).not.toBeInTheDocument();
+  expect(within(screen.getByTestId('shell-bar')).getByRole('img', { name: 'Ping Identity' })).toHaveAttribute('src', './branding/ping-identity.svg');
   fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
   expect(within(screen.getByTestId('shell-bar')).getByText('CIMD Lab')).toBeInTheDocument();
 });

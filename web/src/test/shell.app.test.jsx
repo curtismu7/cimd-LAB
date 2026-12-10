@@ -18,8 +18,6 @@ let info;
 let realConfig;
 let calls;
 beforeEach(() => {
-  window.location.hash = '#console';
-  sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
   // The independent shared mode-modal tests cover it; this suite is for the sign-in dialog.
   sessionStorage.setItem('cimd-mode-seen-real', '1');
   sessionStorage.setItem('cimd-mode-seen-mock', '1');
@@ -40,34 +38,25 @@ beforeEach(() => {
 });
 
 const primaries = () => screen.queryAllByRole('button').filter((b) => b.classList.contains('primary'));
-const open = async (user, name) => { await user.click(screen.getByRole('tab', { name })); };
+const open = async (user, name) => { await user.click(screen.getByRole('link', { name })); };
 
 describe('app shell', () => {
-  it('one shell bar holds the app brand and controls, followed by the tablist and page (no banner)', async () => {
-    window.location.hash = '#console';
-    sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
+  it('one shell bar holds the linked app name, navigation and controls; the Console below it has no banner', async () => {
     const { container } = render(<App />);
     await screen.findByRole('heading', { name: 'CIMD · Client identity without secrets' });
-    expect(screen.getByRole('tab', { name: 'Console', selected: true })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
     const bar = container.querySelector('header.shell-bar');
-    // The pinned Console intro and its persistent Agent + Evidence layout own their own headers.
     expect(container.querySelectorAll('header.shell-bar')).toHaveLength(1);
-    expect(bar.querySelector('.shell-brand')).toHaveAttribute('title', 'CIMD Lab');
-    expect(container.querySelector('[role="tablist"]')).not.toBeNull();
-    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
-    await screen.findByRole('heading', { name: 'What CIMD is' });
-    const ordinaryBar = container.querySelector('header.shell-bar');
-    expect(ordinaryBar.querySelector('h1')).toHaveTextContent('CIMD Lab');
-    expect(ordinaryBar.querySelector('[role="tablist"]')).not.toBeNull();
-    expect([...container.querySelectorAll('header.shell-bar')].filter(node => !node.closest('[hidden]'))).toHaveLength(1);
-    const activeBar = ordinaryBar;
-    expect(activeBar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset the lab' }));
-    expect(activeBar.querySelector('.shell-right')).toContainElement(screen.getAllByTestId('presenter').find((node) => ordinaryBar.contains(node)));
-    expect(activeBar.querySelector('.shell-right')).toContainElement(screen.getAllByTestId('view-menu').find((node) => ordinaryBar.contains(node)));
-    const page = container.querySelector('.page');
+    expect(bar.querySelector('h1')).toBeNull();
+    expect(bar.querySelector('.shell-brand')).toHaveTextContent('CIMD Lab');
+    expect(bar.querySelector('nav[aria-label="Lab sections"]')).not.toBeNull();
+    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByRole('button', { name: 'Reset the lab' }));
+    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('presenter'));
+    expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('view-menu'));
+    const page = container.querySelector('.console-shell-page');
     expect(page.querySelector('.banner')).toBeNull();
-    expect(page.querySelector('.page-region').firstElementChild).toHaveAttribute('data-testid', 'mode');
-    expect(page.querySelector('main')).not.toBeNull();
+    expect(screen.getByRole('main')).toHaveAttribute('data-testid', 'console-view');
+    expect(screen.getByRole('region', { name: 'Agent' })).toBeInTheDocument();
   });
 
   it('the Mock / Real toggle sits in the shell bar once the server has answered', async () => {
@@ -300,8 +289,8 @@ describe('exactly one primary button per view state', () => {
     expect(primaries().map((b) => b.textContent)).toEqual(['Send']);
   });
 
-  it('every ordinary view has one primary owner: the chat\'s Send or the view\'s own action, never both', () => {
-    for (const { id } of TABS.filter(({ id }) => !['console', 'details'].includes(id))) expect([id, CHAT_LEADS.includes(id)]).toEqual([id, !viewHasOwnPrimary(id)]);
+  it('every view has one primary owner: the chat\'s Send or the view\'s own action, never both', () => {
+    for (const { id } of TABS) expect([id, CHAT_LEADS.includes(id)]).toEqual([id, !viewHasOwnPrimary(id)]);
   });
 });
 

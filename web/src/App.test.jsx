@@ -31,16 +31,15 @@ describe('presenter mode keys', () => {
   // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
   const press = (key, init = {}, target = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
-  const visiblePresenter = () => screen.getAllByTestId('presenter').findLast((node) => node.closest('header.shell-bar')) ?? screen.getAllByTestId('presenter').at(-1);
-  const presenting = () => visiblePresenter().getAttribute('aria-pressed') === 'true';
+  const presenting = () => screen.getByTestId('presenter').getAttribute('aria-pressed') === 'true';
   const learn = async () => {
-    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Learn' }));
     return screen.findByRole('heading', { name: 'What CIMD is' });
   };
 
   it('P toggles presenter mode (either case), Esc leaves it, and there is still no banner', async () => {
     render(<App />);
-    await screen.findByTestId('console-view');
+    await screen.findByRole('region', { name: 'Agent' });
     expect(presenting()).toBe(false);
     press('p');
     expect(presenting()).toBe(true);
@@ -103,13 +102,13 @@ describe('tabs and cross-cutting chrome', () => {
     expect(modal).toHaveTextContent(MODE_LINES.mock);
     expect(document.querySelector('.page > .banner')).toBeNull();
     expect(await screen.findByTestId('console-view')).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'PingFederate as server' }));
+    await user.click(screen.getByRole('link', { name: 'PingFederate as server' }));
     expect(await screen.findByRole('heading', { name: /PingFederate as the authorization server/ })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Lab as server' }));
+    await user.click(screen.getByRole('link', { name: 'Lab as server' }));
     expect(await screen.findByRole('heading', { name: /The lab as the authorization server/ })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Talk track' }));
+    await user.click(screen.getByRole('link', { name: 'Talk track' }));
     expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
-    await user.click(screen.getAllByTestId('presenter').at(-1));
+    await user.click(screen.getByTestId('presenter'));
     expect(document.querySelector('.page > .banner')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reset the lab' })).toBeNull();
     expect(screen.getByTestId('mode')).toBeInTheDocument();
@@ -130,7 +129,7 @@ describe('tabs and cross-cutting chrome', () => {
     await user.click(screen.getByRole('button', { name: 'Menu' }));
     const sheet = within(screen.getByTestId('menu-sheet'));
     expect(sheet.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
-    expect(sheet.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+    expect(sheet.getByTestId('sheet-reset')).toHaveTextContent('Reset');
   });
 
   it('Reset calls POST /api/reset', async () => {
@@ -141,123 +140,69 @@ describe('tabs and cross-cutting chrome', () => {
   });
 });
 
-describe('kit-shell navigation composition', () => {
+describe('shared header navigation', () => {
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
+  const names = ['Console', 'Agent chat', 'Details', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
 
-  it('keeps the same conversation through Details, the standard secondary header and keyboard navigation', async () => {
+  it('marks one current page, has one header, and labels ordinary workflow landmarks', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(await screen.findByTestId('console-view')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Agent' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
+    const nav = screen.getByRole('navigation', { name: 'Lab sections' });
+    expect(within(nav).getAllByRole('link').map(link => link.textContent)).toEqual(names);
+    expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('nav-learn')).not.toHaveAttribute('aria-current');
+    await user.click(screen.getByTestId('nav-learn'));
+    expect(await screen.findByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-learn')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('main', { name: 'Learn' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
+  });
+
+  it('keeps one controlled composer through Details, workflow pages and the shared navigation', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByTestId('console-view');
     const input = document.getElementById('cimd-details-composer');
     await user.type(input, 'An unsent question');
     expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
-    await user.click(screen.getByRole('tab', { name: 'Details' }));
+    await user.click(screen.getByRole('link', { name: 'Details' }));
     await waitFor(() => expect(document.querySelector('.ca-view')).toHaveAttribute('data-ca-view', 'details'));
-    expect(screen.getByRole('tab', { name: 'Details', selected: true })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-details')).toHaveAttribute('aria-current', 'page');
     expect(document.getElementById('cimd-details-composer')).toBe(input);
     expect(input).toHaveValue('An unsent question');
     expect(screen.getByTestId('agent-run')).toBeInTheDocument();
     expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'CIMD Lab' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('tablist', { name: 'Views' }).parentElement).toHaveClass('cimd-console-navigation'));
-    const detailsHeader = screen.getByTestId('shell-bar');
-    const detailsTabs = screen.getByRole('tablist', { name: 'Views' });
-    expect(detailsHeader.compareDocumentPosition(detailsTabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(detailsTabs.parentElement.previousElementSibling).toBe(detailsHeader);
-    expect(detailsTabs.nextElementSibling).toBeNull();
-    await user.click(screen.getByRole('tab', { name: 'Learn' }));
+    await user.click(screen.getByTestId('presenter'));
+    expect(input).not.toBeVisible();
+    expect(document.querySelector('.ca-agent-host')).toHaveAttribute('aria-hidden', 'true');
+    await user.click(screen.getByTestId('presenter'));
+    expect(input).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'Learn' }));
     expect(await screen.findByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
-    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
-    expect(screen.getByRole('tab', { name: 'Learn', selected: true })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Console' }));
+    expect(document.querySelector('.ca-agent-host')).toHaveAttribute('aria-hidden', 'true');
+    await user.click(screen.getByRole('link', { name: 'Console' }));
     await waitFor(() => expect(document.querySelector('.ca-view')).toHaveAttribute('data-ca-view', 'console'));
-    expect(screen.getByRole('tablist', { name: 'Views' }).parentElement.previousElementSibling).toBe(screen.getByTestId('shell-bar'));
     expect(document.getElementById('cimd-details-composer')).toBe(input);
     expect(input).toHaveValue('An unsent question');
     expect(fetch.mock.calls.filter(([url]) => url === '/api/chat')).toHaveLength(0);
   });
-});
 
-describe('tablist follows the ARIA tab pattern', () => {
-  // The modal owns the keyboard while it is open, so these tests start with its "seen" flag set.
-  beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
-  const names = ['Console', 'Agent chat', 'Details', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
-  const tab = (name) => screen.getByRole('tab', { name });
-
-  it('only the selected tab is in the tab order, and the panel is labelled by it', async () => {
-    render(<App />);
-    expect(await screen.findByTestId('console-view'));
-    expect(document.querySelector('#tab-console')).toHaveAttribute('aria-controls', 'tabpanel');
-    expect(document.getElementById('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-console');
-    expect(document.querySelectorAll('#tabpanel')).toHaveLength(1); // the persistent host is the active Console panel, not merely a wrapper for Details
-    for (const name of names) expect(tab(name)).toHaveAttribute('tabindex', name === 'Console' ? '0' : '-1');
-    expect(tab('Console')).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(tab('Details'));
-    expect(document.getElementById('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-details');
-    expect(document.querySelectorAll('#tabpanel')).toHaveLength(1);
-    await userEvent.click(tab('Agent chat'));
-    expect(document.getElementById('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-chat');
-    expect(document.querySelector('#tabpanel').tagName).toBe('MAIN'); // no tabpanel role: axe aria-allowed-role refuses it on <main>
-    expect(tab('Talk track')).toHaveAttribute('aria-selected', 'false');
-    expect(tab('Agent chat')).toHaveAttribute('aria-controls', 'tabpanel');
-  });
-
-  it('ArrowRight and ArrowLeft move focus and select, wrapping at the ends', async () => {
+  it('all destinations are keyboard-focusable links and the phone sheet has the same destinations', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByTestId('console-view');
-    tab('Console').focus();
-    for (const name of ['Talk track', 'Stories', 'CIMD on the MCP gateway', 'Lab as server', 'PingFederate as server', 'Learn', 'Details', 'Agent chat', 'Console']) {
-      await user.keyboard('{ArrowLeft}');
-      expect(document.querySelectorAll('#tab-' + ({ 'Console': 'console', 'Agent chat': 'chat', 'Details': 'details', 'Learn': 'learn', 'PingFederate as server': 'pf', 'Lab as server': 'lab', 'CIMD on the MCP gateway': 'h2', 'Stories': 'stories', 'Talk track': 'talk' })[name])).not.toBeNull();
-      expect(document.activeElement.closest('[hidden]')).toBeNull();
-      await waitFor(() => expect(tab(name)).toHaveFocus());
-      expect(tab(name)).toHaveAttribute('aria-selected', 'true');
-    }
-    await user.keyboard('{ArrowLeft}');
-    await waitFor(() => expect(tab('Talk track')).toHaveFocus());
-    expect(tab('Talk track')).toHaveAttribute('aria-selected', 'true');
-    expect(tab('Talk track')).toHaveAttribute('tabindex', '0');
-    expect(tab('Learn')).toHaveAttribute('tabindex', '-1');
+    await screen.findByRole('region', { name: 'Agent' });
+    expect(screen.getByTestId('nav-talk')).not.toHaveAttribute('tabindex');
+    await user.click(screen.getByTestId('nav-talk'));
     expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
-    for (const name of ['Stories', 'CIMD on the MCP gateway', 'Lab as server', 'PingFederate as server', 'Learn', 'Details', 'Agent chat', 'Console', 'Talk track']) {
-      await user.keyboard('{ArrowLeft}');
-      await waitFor(() => expect(tab(name)).toHaveFocus());
-      expect(tab(name)).toHaveAttribute('aria-selected', 'true');
-    }
-    expect(tab('Talk track')).toHaveAttribute('aria-selected', 'true');
-    await user.keyboard('{ArrowRight}');
-    await waitFor(() => expect(tab('Console')).toHaveFocus());
-    expect(tab('Console')).toHaveAttribute('aria-selected', 'true');
-    await user.keyboard('{ArrowRight}');
-    await waitFor(() => expect(tab('Agent chat')).toHaveFocus());
-    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('Home and End jump to the first and last tab', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    await screen.findByTestId('console-view');
-    tab('Console').focus();
-    await user.keyboard('{End}');
-    await waitFor(() => expect(tab('Talk track')).toHaveFocus());
-    expect(tab('Talk track')).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
-    await user.keyboard('{Home}');
-    await waitFor(() => expect(tab('Console')).toHaveFocus());
-    expect(tab('Console')).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByTestId('console-view')).toBeInTheDocument();
-  });
-
-  it('other keys do nothing, and a click still selects and takes the tab stop', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    await user.click(tab('Agent chat'));
-    await user.keyboard('a');
-    expect(tab('Agent chat')).toHaveAttribute('aria-selected', 'true');
-    await user.click(tab('Lab as server'));
-    expect(tab('Lab as server')).toHaveAttribute('tabindex', '0');
-    expect(tab('Learn')).toHaveAttribute('tabindex', '-1');
+    await user.click(screen.getByTestId('menu-button'));
+    expect(screen.getByTestId('sheet-nav-console')).toHaveAttribute('href', '#console');
+    await user.click(screen.getByTestId('sheet-nav-console'));
+    expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByTestId('menu-sheet')).not.toBeInTheDocument();
+    expect(document.querySelector('.ca-slot > .ca-agent-host #cimd-details-composer')).not.toBeNull();
+    expect(screen.getAllByTestId('agent-column')).toHaveLength(1);
   });
 });
 
@@ -331,7 +276,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
       return json({ ok: true });
     }));
     render(<App />);
-    await screen.findByTestId('console-view');
+    await screen.findByRole('region', { name: 'Agent' });
     await act(async () => {});
     expect(screen.queryByTestId('mode-modal')).toBeNull();
     release();
@@ -345,7 +290,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
       return json({ ok: true });
     }));
     render(<App />);
-    await screen.findByTestId('console-view');
+    await screen.findByRole('region', { name: 'Agent' });
     await act(async () => {});
     expect(screen.queryByTestId('mode-modal')).toBeNull();
   });
@@ -358,7 +303,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
     expect(screen.queryByTestId('mode-modal')).toBeNull();
     first.unmount();
     render(<App />);
-    await screen.findByTestId('console-view');
+    await screen.findByRole('region', { name: 'Agent' });
     expect(screen.queryByTestId('mode-modal')).toBeNull();
   });
 
@@ -377,7 +322,7 @@ describe('Real-or-mock modal states (it replaced the banner)', () => {
   it('no banner paragraph remains anywhere on the page', async () => {
     configAs('local');
     render(<App />);
-    await screen.findByTestId('console-view');
+    await screen.findByRole('region', { name: 'Agent' });
     expect(document.querySelector('.banner')).toBeNull();
     expect(screen.queryByText(/PingFederate parts use real PingFederate/, { selector: '.banner' })).toBeNull();
   });

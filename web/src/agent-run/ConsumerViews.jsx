@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import ShellBar from "../top-menu/ShellBar.jsx";
+import ShellBar from "../console-shell/ShellBar.jsx";
 import AgentRunLayout from "./AgentRunLayout";
 import ConsumerStarter from "./ConsumerStarter";
 import SiteHome, { promptSet } from "./SiteHome";
@@ -9,7 +9,7 @@ import ViewSwitch from "./ViewSwitch";
 import { AgentSlotProvider as SlotAttachProvider, AgentSlot } from "./AgentSlot";
 export { AgentSlotProvider, AgentSlot } from "./AgentSlot";
 import { ConsumerViewContext, SKIN } from "./consumerView";
-import useAutoStory from "../story/useAutoStory.js";
+import useAutoStory from "../console-story/useAutoStory.js";
 import "./consumer.css";
 
 // How the three views fit together (criterion 29; one change, one file): the lab's site with the agent in a corner panel, the same agent on a full
