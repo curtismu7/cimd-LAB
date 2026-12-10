@@ -12,7 +12,7 @@ const readPins = (file) => readFileSync(path.join(root, file), 'utf8').split('\n
 // The shared shell is relocated to console-shell; the unrelated legacy top-menu remains untouched.
 // Unlike the pinned kit's source-path self-check, this runs in a standalone consumer.
 const manifests = {
-  'web/src/agent-run/agent-run.sha256': '5743d000de46c7ebbd323fca76be723845d0bdc3a0e20901d4025545451587c5',
+  'web/src/agent-run/agent-run.sha256': '3d7a132bc5e2a863f62649347784af5f6eab965feae141bb7451c24750385dbc',
   'web/src/evidence/evidence.sha256': '2e74ebb6a8e5c0c2a6e5813d4b44a3003c866baff4fe3c02b43aa655792bcaca',
   'web/src/console-shell/top-menu.sha256': '8f9564b0f739a5e8eb37d6b9ce126982e82edda83ad8e9bb66fe1a2b757c8e1d',
 };

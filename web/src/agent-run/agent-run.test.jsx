@@ -725,7 +725,6 @@ describe("4. save run and replay", () => {
     // revocation. Own that timer here; the following Copy timer count is global.
     vi.useFakeTimers();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    console.log("CIMD_SAVE_DIAGNOSTIC " + JSON.stringify({ text: typeof Blob.prototype.text, fileReader: typeof FileReader, globalTimer: typeof globalThis.setTimeout, windowTimer: typeof window.setTimeout }));
     const blobs = []; const revoke = vi.fn();
     try {
       URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; }; URL.revokeObjectURL = revoke;
@@ -765,18 +764,14 @@ describe("5. the copy button", () => {
     expect(screen.getByTestId("copy-btn")).toHaveTextContent("Not copied");
   });
   test("it clears its timer when it goes away", async () => {
-    vi.useFakeTimers();
-    // Temporary exact-CI diagnostic: inspect the current fake clock, without changing scheduling.
-    const clock = globalThis.setTimeout.clock;
-    const snapshot = () => ({ global: globalThis.setTimeout.clock === clock, window: window.setTimeout.clock === clock, timers: Object.values(clock?.timers || {}).map(t => ({ ...t, func: String(t.func) })), jobs: clock?.jobs?.map(j => ({ ...j, func: String(j.func) })), count: vi.getTimerCount() });
-    console.log("CIMD_TIMER_DIAGNOSTIC initial " + JSON.stringify(snapshot()));
+    // This assertion owns only Copy's timeout. Do not count fake microtasks or
+    // browser schedulers that are not part of this component's cleanup.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
     const { unmount } = render(<CopyButton text="x" />);
     await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
-    console.log("CIMD_TIMER_DIAGNOSTIC before assertion " + JSON.stringify(snapshot()));
     expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
     unmount();
-    console.log("CIMD_TIMER_DIAGNOSTIC after unmount " + JSON.stringify(snapshot()));
     expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
   });
   test("the button on a reply copies that reply's words and nothing else", async () => {
