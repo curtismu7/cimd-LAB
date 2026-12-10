@@ -1,6 +1,6 @@
 # AI-DEMO-Standalone shared/agent-run at c158c981435e20eaa5cad645f411a09dac91660e; canonical bytes except three declared import rewrites and the two test-only timer/jsdom scheduling adapters named in console-adoption.pin.test.js; README.md and Decision.jsx are local inventory additions.
 ec881b95533d1210b81e5b930c0afdfa70f72987ee716dfa9ea29d9913e15b79  agent-run.css
-6b887f68b130dc1f2cd735f18cf9896a13379048589605e0c5027af3195af1ff  agent-run.test.jsx
+31382d7ff6a9e08dc67a919e958cec4c552e95093a6b06afc8943708d313a659  agent-run.test.jsx
 b7c77a8350ccf1c1161da3d0b40eb3659a5463dd677f4a8ee09d4309a4269ad5  agentColumnMoves.test.jsx
 abeb3d3ff9f225becd125903fc91ee76ec5fd3c75470ecf57b29333a1b617227  agentPlacement.js
 69f3ea781e224979a27e9397c82b76ff1687af094b6c052ef9b95f2c999de92e  agentPlacement.test.jsx

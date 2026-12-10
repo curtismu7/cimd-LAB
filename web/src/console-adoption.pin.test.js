@@ -69,6 +69,42 @@ const testHarnessAdapters = [
     expect(d.hops).toHaveLength(UC1_RUN.length);
   });`],
   ['describe("the Console route fit keeps a small diagram large (the Reset control\'s pixel insets are not ratios)", () => {\n', `describe("the Console route fit keeps a small diagram large (the Reset control's pixel insets are not ratios)", () => {\n  // Declared CIMD test adapter: jsdom has no paint scheduler. Paint promptly in\n  // this pure geometry test instead of coupling it to the host's hidden-tab clock.\n  let animationFrame;\n  beforeEach(() => {\n    animationFrame = globalThis.requestAnimationFrame;\n    globalThis.requestAnimationFrame = (callback) => setTimeout(() => callback(Date.now()), 0);\n  });\n  afterEach(() => { globalThis.requestAnimationFrame = animationFrame; });\n`],
+  [`  test("it clears its timer when it goes away", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
+    const { unmount } = render(<CopyButton text="x" />);
+    await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
+    expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
+    unmount();
+    expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
+  });`, `  test("it clears its timer when it goes away", async () => {
+    vi.useFakeTimers();
+    // Temporary exact-CI diagnostic; remove after identifying the unrelated timer.
+    const realSet = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
+    const calls = [];
+    globalThis.setTimeout = (fn, delay, ...args) => {
+      const stack = new Error("temporary timer diagnostic: create").stack;
+      const id = realSet(fn, delay, ...args);
+      calls.push({ op: "set", id, delay, stack });
+      console.log("CIMD_TIMER_DIAGNOSTIC " + JSON.stringify(calls.at(-1)));
+      return id;
+    };
+    globalThis.clearTimeout = (id) => {
+      console.log("CIMD_TIMER_DIAGNOSTIC " + JSON.stringify({ op: "clear", id, stack: new Error("temporary timer diagnostic: clear").stack }));
+      return realClear(id);
+    };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
+    const { unmount } = render(<CopyButton text="x" />);
+    await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
+    console.log("CIMD_TIMER_DIAGNOSTIC before assertion " + JSON.stringify(globalThis.setTimeout.clock?.timers));
+    expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
+    unmount();
+    console.log("CIMD_TIMER_DIAGNOSTIC after unmount " + JSON.stringify(globalThis.setTimeout.clock?.timers));
+    expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
+    globalThis.setTimeout = realSet;
+    globalThis.clearTimeout = realClear;
+  });`],
 ];
 const rewrites = new Map([
   ['web/src/agent-run/ConsoleViews.jsx', text => {
