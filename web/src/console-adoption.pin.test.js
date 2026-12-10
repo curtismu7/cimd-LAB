@@ -33,6 +33,12 @@ const importAdapters = new Set([
 ]);
 const testerRefusalAdapter = '  const refusal = refusalOf(evidenceHops);';
 const testerRefusalReplacement = `  // Declared CIMD adapter: its completed tester matrix keeps expected refusals\n  // on their own hops, not as a contradictory overall banner. Canonical default remains unchanged.\n  const refusal = run?.showRefusal === false ? null : refusalOf(evidenceHops);`;
+// Exact test-only adapters, introduced after exact-head CI exposed two
+// host-scheduling assumptions in canonical tests. No product behavior changes.
+const testHarnessAdapters = [
+  ['    click.mockRestore(); vi.useRealTimers();', `    click.mockRestore();\n    // Declared CIMD test adapter: revoke the test's own pending timer rather than\n    // restoring real timers with this fake timer outstanding. Otherwise its later\n    // expiry can leave a host-scheduled timer for the Copy cleanup assertion to count.\n    vi.clearAllTimers();\n    vi.useRealTimers();`],
+  ['describe("the Console route fit keeps a small diagram large (the Reset control\'s pixel insets are not ratios)", () => {\n', `describe("the Console route fit keeps a small diagram large (the Reset control's pixel insets are not ratios)", () => {\n  // Declared CIMD test adapter: jsdom has no paint scheduler. Paint promptly in\n  // this pure geometry test instead of coupling it to the host's hidden-tab clock.\n  let animationFrame;\n  beforeEach(() => {\n    animationFrame = globalThis.requestAnimationFrame;\n    globalThis.requestAnimationFrame = (callback) => setTimeout(() => callback(Date.now()), 0);\n  });\n  afterEach(() => { globalThis.requestAnimationFrame = animationFrame; });\n`],
+];
 const rewrites = new Map([
   ['web/src/agent-run/ConsoleViews.jsx', text => {
     const moved = text.replace('../top-menu/ShellBar.jsx', '../console-shell/ShellBar.jsx').replace('../story/useAutoStory.js', '../console-story/useAutoStory.js');
@@ -41,6 +47,12 @@ const rewrites = new Map([
   }],
   ['web/src/agent-run/ConsumerViews.jsx', text => text.replace('../top-menu/ShellBar.jsx', '../console-shell/ShellBar.jsx').replace('../story/useAutoStory.js', '../console-story/useAutoStory.js')],
   ['web/src/agent-run/rightDragScroll.js', text => text.replace('../top-menu/pageScroll', '../console-shell/pageScroll')],
+  ['web/src/agent-run/agent-run.test.jsx', text => testHarnessAdapters.reduce((actual, [adapter, replacement]) => {
+    expect(actual, `test adapter source: ${adapter.slice(0, 80)}`).toContain(adapter);
+    const changed = actual.replace(adapter, replacement);
+    expect(changed, `test adapter applied once: ${replacement.slice(0, 80)}`).not.toBe(actual);
+    return changed;
+  }, text)],
   // The relocated Console-only engines import their own sisters by a local path.
   ...['autoHost.js', 'autoScript.js', 'autoStory.test.jsx', 'useAutoStory.js'].map(name => [movedStory(`web/src/story/${name}`), text => text.replaceAll('../story/', '../console-story/')]),
 ]);

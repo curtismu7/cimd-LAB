@@ -690,7 +690,12 @@ describe("4. save run and replay", () => {
     expect(revoke).not.toHaveBeenCalled();
     vi.advanceTimersByTime(REVOKE_MS);
     expect(revoke).toHaveBeenCalledWith("blob:x");
-    click.mockRestore(); vi.useRealTimers();
+    click.mockRestore();
+    // Declared CIMD test adapter: revoke the test's own pending timer rather than
+    // restoring real timers with this fake timer outstanding. Otherwise its later
+    // expiry can leave a host-scheduled timer for the Copy cleanup assertion to count.
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
   test("Replay and Save stay in the header once a run has started and say why they are off until it is complete", () => {
     const replay = vi.fn();
@@ -1892,6 +1897,14 @@ describe("Topology names follow the next run too", () => {
 });
 
 describe("the Console route fit keeps a small diagram large (the Reset control's pixel insets are not ratios)", () => {
+  // Declared CIMD test adapter: jsdom has no paint scheduler. Paint promptly in
+  // this pure geometry test instead of coupling it to the host's hidden-tab clock.
+  let animationFrame;
+  beforeEach(() => {
+    animationFrame = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (callback) => setTimeout(() => callback(Date.now()), 0);
+  });
+  afterEach(() => { globalThis.requestAnimationFrame = animationFrame; });
   // jsdom has no layout: a fake canvas with one short route, two actors and the Reset control at its top right.
   const fakeCanvas = (width, height) => {
     const rect = (left, top, w, h) => ({ left, top, width: w, height: h, right: left + w, bottom: top + h, x: left, y: top });
