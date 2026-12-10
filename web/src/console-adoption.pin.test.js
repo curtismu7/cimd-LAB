@@ -36,7 +36,38 @@ const testerRefusalReplacement = `  // Declared CIMD adapter: its completed test
 // Exact test-only adapters, introduced after exact-head CI exposed two
 // host-scheduling assumptions in canonical tests. No product behavior changes.
 const testHarnessAdapters = [
-  ['    click.mockRestore(); vi.useRealTimers();', `    click.mockRestore();\n    // Declared CIMD test adapter: revoke the test's own pending timer rather than\n    // restoring real timers with this fake timer outstanding. Otherwise its later\n    // expiry can leave a host-scheduled timer for the Copy cleanup assertion to count.\n    vi.clearAllTimers();\n    vi.useRealTimers();`],
+  [`  test("a click on Save writes the turns and the hops it was given", async () => {
+    const text = async (blob) => (blob.text ? blob.text() : new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsText(blob); }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const blobs = []; URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; }; URL.revokeObjectURL = () => {};
+    render(<EvidenceColumn {...props} saveTurns={[{ you: "the prompt", text: "the reply", outcome: "PERMIT" }]} />);
+    fireEvent.click(screen.getByTestId("save-run"));
+    const d = JSON.parse(await text(blobs[0]));
+    expect(d.turns).toEqual([{ you: "the prompt", who: null, text: "the reply", outcome: "PERMIT" }]);
+    expect(d.hops).toHaveLength(UC1_RUN.length);
+    click.mockRestore();
+  });`, `  test("a click on Save writes the turns and the hops it was given", async () => {
+    const text = async (blob) => (blob.text ? blob.text() : new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsText(blob); }));
+    // Declared CIMD test adapter: this click schedules a real delayed URL
+    // revocation. Own that timer here; the following Copy timer count is global.
+    vi.useFakeTimers();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const blobs = []; const revoke = vi.fn();
+    try {
+      URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; }; URL.revokeObjectURL = revoke;
+      render(<EvidenceColumn {...props} saveTurns={[{ you: "the prompt", text: "the reply", outcome: "PERMIT" }]} />);
+      fireEvent.click(screen.getByTestId("save-run"));
+      vi.advanceTimersByTime(REVOKE_MS);
+      expect(revoke).toHaveBeenCalledWith("blob:x");
+    } finally {
+      click.mockRestore();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+    const d = JSON.parse(await text(blobs[0]));
+    expect(d.turns).toEqual([{ you: "the prompt", who: null, text: "the reply", outcome: "PERMIT" }]);
+    expect(d.hops).toHaveLength(UC1_RUN.length);
+  });`],
   ['describe("the Console route fit keeps a small diagram large (the Reset control\'s pixel insets are not ratios)", () => {\n', `describe("the Console route fit keeps a small diagram large (the Reset control's pixel insets are not ratios)", () => {\n  // Declared CIMD test adapter: jsdom has no paint scheduler. Paint promptly in\n  // this pure geometry test instead of coupling it to the host's hidden-tab clock.\n  let animationFrame;\n  beforeEach(() => {\n    animationFrame = globalThis.requestAnimationFrame;\n    globalThis.requestAnimationFrame = (callback) => setTimeout(() => callback(Date.now()), 0);\n  });\n  afterEach(() => { globalThis.requestAnimationFrame = animationFrame; });\n`],
 ];
 const rewrites = new Map([

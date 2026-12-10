@@ -690,12 +690,7 @@ describe("4. save run and replay", () => {
     expect(revoke).not.toHaveBeenCalled();
     vi.advanceTimersByTime(REVOKE_MS);
     expect(revoke).toHaveBeenCalledWith("blob:x");
-    click.mockRestore();
-    // Declared CIMD test adapter: revoke the test's own pending timer rather than
-    // restoring real timers with this fake timer outstanding. Otherwise its later
-    // expiry can leave a host-scheduled timer for the Copy cleanup assertion to count.
-    vi.clearAllTimers();
-    vi.useRealTimers();
+    click.mockRestore(); vi.useRealTimers();
   });
   test("Replay and Save stay in the header once a run has started and say why they are off until it is complete", () => {
     const replay = vi.fn();
@@ -726,14 +721,25 @@ describe("4. save run and replay", () => {
   });
   test("a click on Save writes the turns and the hops it was given", async () => {
     const text = async (blob) => (blob.text ? blob.text() : new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsText(blob); }));
+    // Declared CIMD test adapter: this click schedules a real delayed URL
+    // revocation. Own that timer here; the following Copy timer count is global.
+    vi.useFakeTimers();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    const blobs = []; URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; }; URL.revokeObjectURL = () => {};
-    render(<EvidenceColumn {...props} saveTurns={[{ you: "the prompt", text: "the reply", outcome: "PERMIT" }]} />);
-    fireEvent.click(screen.getByTestId("save-run"));
+    const blobs = []; const revoke = vi.fn();
+    try {
+      URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; }; URL.revokeObjectURL = revoke;
+      render(<EvidenceColumn {...props} saveTurns={[{ you: "the prompt", text: "the reply", outcome: "PERMIT" }]} />);
+      fireEvent.click(screen.getByTestId("save-run"));
+      vi.advanceTimersByTime(REVOKE_MS);
+      expect(revoke).toHaveBeenCalledWith("blob:x");
+    } finally {
+      click.mockRestore();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
     const d = JSON.parse(await text(blobs[0]));
     expect(d.turns).toEqual([{ you: "the prompt", who: null, text: "the reply", outcome: "PERMIT" }]);
     expect(d.hops).toHaveLength(UC1_RUN.length);
-    click.mockRestore();
   });
 });
 
