@@ -725,6 +725,7 @@ describe("4. save run and replay", () => {
     // revocation. Own that timer here; the following Copy timer count is global.
     vi.useFakeTimers();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    console.log("CIMD_SAVE_DIAGNOSTIC " + JSON.stringify({ text: typeof Blob.prototype.text, fileReader: typeof FileReader, globalTimer: typeof globalThis.setTimeout, windowTimer: typeof window.setTimeout }));
     const blobs = []; const revoke = vi.fn();
     try {
       URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; }; URL.revokeObjectURL = revoke;
@@ -767,14 +768,15 @@ describe("5. the copy button", () => {
     vi.useFakeTimers();
     // Temporary exact-CI diagnostic: inspect the current fake clock, without changing scheduling.
     const clock = globalThis.setTimeout.clock;
-    console.log("CIMD_TIMER_DIAGNOSTIC initial " + JSON.stringify({ timers: clock?.timers, jobs: clock?.jobs }));
+    const snapshot = () => ({ global: globalThis.setTimeout.clock === clock, window: window.setTimeout.clock === clock, timers: clock?.timers, jobCount: clock?.jobs?.length, count: vi.getTimerCount() });
+    console.log("CIMD_TIMER_DIAGNOSTIC initial " + JSON.stringify(snapshot()));
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
     const { unmount } = render(<CopyButton text="x" />);
     await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
-    console.log("CIMD_TIMER_DIAGNOSTIC before assertion " + JSON.stringify({ timers: clock?.timers, jobs: clock?.jobs }));
+    console.log("CIMD_TIMER_DIAGNOSTIC before assertion " + JSON.stringify(snapshot()));
     expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
     unmount();
-    console.log("CIMD_TIMER_DIAGNOSTIC after unmount " + JSON.stringify({ timers: clock?.timers, jobs: clock?.jobs }));
+    console.log("CIMD_TIMER_DIAGNOSTIC after unmount " + JSON.stringify(snapshot()));
     expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
   });
   test("the button on a reply copies that reply's words and nothing else", async () => {
