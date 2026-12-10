@@ -82,7 +82,7 @@ const testHarnessAdapters = [
     vi.useFakeTimers();
     // Temporary exact-CI diagnostic: inspect the current fake clock, without changing scheduling.
     const clock = globalThis.setTimeout.clock;
-    const snapshot = () => ({ global: globalThis.setTimeout.clock === clock, window: window.setTimeout.clock === clock, timers: clock?.timers, jobCount: clock?.jobs?.length, count: vi.getTimerCount() });
+    const snapshot = () => ({ global: globalThis.setTimeout.clock === clock, window: window.setTimeout.clock === clock, timers: Object.values(clock?.timers || {}).map(t => ({ ...t, func: String(t.func) })), jobs: clock?.jobs?.map(j => ({ ...j, func: String(j.func) })), count: vi.getTimerCount() });
     console.log("CIMD_TIMER_DIAGNOSTIC initial " + JSON.stringify(snapshot()));
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
     const { unmount } = render(<CopyButton text="x" />);
