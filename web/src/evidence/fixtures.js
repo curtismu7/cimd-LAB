@@ -1,4 +1,6 @@
-// Test fixture: an enriched demo-hop/1 run shaped like the engine's UC1 (banking cast), plus a deny variant.
+// Test fixture: an enriched demo-hop/1 run shaped like the engine's UC1 (banking cast).
+// The presenter variants deliberately reuse this exact canonical evidence: a renamed prompt
+// must not claim a different recorded account, tool, decision or token result.
 // Text follows shared/hop-detail/hop-catalog.json; hosts are .example only. Request and response are already redacted,
 // as the server sends them. TOKENS holds the raw mock token strings, so a test can prove none of them is rendered.
 // Hop 8 (the agent's reply, a same-actor note) is fixture-only: the engine does not emit it yet.
@@ -46,14 +48,32 @@ const head = [
   },
   {
     n: 3, kind: "actor-token", label: "concierge-agent gets its own token", from: "bff", to: "idp", verdict: "ok", mock: true, traceparent: tp("00f067aa0ba902b3"),
-    request: { method: "POST", url: `${IDP}/token`, headers: { traceparent: tp("00f067aa0ba902b3") }, body: { grant_type: "client_credentials", client_id: "concierge-agent", client_secret: "[write-only]" } },
+    // PingOne POST /{envID}/as/token, client_credentials grant, CLIENT_SECRET_BASIC:
+    // client_id + client_secret travel as a Basic Authorization header (scrubbed here), not in the form body.
+    request: { method: "POST", url: `${IDP}/token`, headers: { traceparent: tp("00f067aa0ba902b3"), "content-type": "application/x-www-form-urlencoded", authorization: "Basic [hidden]" }, body: { grant_type: "client_credentials" } },
     response: { status: 200, headers: {}, body: { access_token: "[redacted]", token_type: "Bearer", expires_in: 300 } },
     title: "Agent token", narrative: "The agent gets a token of its own with client credentials, so the exchange has a real actor token.", fact: "agent has its own identity", spec: SPEC.actor,
   },
   {
     n: 4, kind: "token-exchange", label: "Token exchange (RFC 8693): user token + agent token", from: "bff", to: "idp", verdict: "ok", mock: true, traceparent: tp("00f067aa0ba902b4"),
     note: 'act claim names the agent: {"sub":"concierge-agent"}',
-    request: { method: "POST", url: `${IDP}/token`, headers: { traceparent: tp("00f067aa0ba902b4") }, body: { grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_token: "[redacted]", actor_token: "[redacted]", audience: MCP, scope: "accounts:read" } },
+    // PingOne POST /{envID}/as/token, token_exchange grant, CLIENT_SECRET_BASIC (Ping docs:
+    // developer.pingidentity.com/pingone-api ... /token/token-token_exchange). Content-Type and Basic auth
+    // are required; the form carries the RFC 8693 token-type fields. `audience` is RFC 8693 (not in the
+    // Ping-documented model) and is omitted; the resource narrows via `scope` instead.
+    request: {
+      method: "POST", url: `${IDP}/token`,
+      headers: { traceparent: tp("00f067aa0ba902b4"), "content-type": "application/x-www-form-urlencoded", authorization: "Basic [hidden]" },
+      body: {
+        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+        subject_token: "[redacted]",
+        subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        actor_token: "[redacted]",
+        actor_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        scope: "accounts:read",
+      },
+    },
     response: { status: 200, headers: {}, body: { access_token: "[redacted]", issued_token_type: "urn:ietf:params:oauth:token-type:access_token", token_type: "Bearer", expires_in: 300, scope: "accounts:read" } },
     title: "Exchange", narrative: "The back end swaps the customer token for one that names concierge-agent in act. The scope is cut to the one thing this request needs.", fact: "scope narrowed 4 → 1", spec: SPEC.exchange,
     claimDiff: { before: USER, after: DELEGATED, changed: ["aud", "scope", "client_id", "act", "azp"] },
@@ -102,7 +122,7 @@ export const UC1_RUN = [
 // server failed to redact, to prove the screens mask it anyway.
 export const UC1_DENY_RUN = [
   ...head.slice(0, 3),
-  { ...head[3], fact: "act +concierge-agent", claimDiff: { before: USER, after: { ...DELEGATED, scope: "openid" }, changed: ["aud", "scope", "client_id", "act", "azp"] }, kv: [["grant_type", "token-exchange"]] },
+  { ...head[3], fact: "act +concierge-agent", request: { ...head[3].request, body: { ...head[3].request.body, scope: "openid" } }, response: { ...head[3].response, body: { ...head[3].response.body, scope: "openid" } }, claimDiff: { before: USER, after: { ...DELEGATED, scope: "openid" }, changed: ["aud", "scope", "client_id", "act", "azp"] }, kv: [["grant_type", "token-exchange"]] },
   {
     ...gatewayOk, verdict: "deny", fact: "denied", narrative: "The gateway refuses the call: the token does not carry accounts:read.",
     response: { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope"' }, body: { error: "insufficient_scope" } },

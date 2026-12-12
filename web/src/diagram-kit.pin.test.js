@@ -11,7 +11,7 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "diagram-kit
 describe("vendored diagram-kit", () => {
   it("matches diagram-kit.sha256, which names the merged shared-kit commit", () => {
     const text = fs.readFileSync(path.join(dir, "diagram-kit.sha256"), "utf8");
-    expect(text.split("\n")[0]).toContain('AI-DEMO-Standalone shared/diagram-kit at a50e01ad9ef98af8a0b62e83e68bd1a193bebedd');
+    expect(text.split("\n")[0]).toContain('AI-DEMO-Standalone shared/diagram-kit at fd2b93bb894ffa61f5e642dfc42771b1e8f0a86d');
     const pins = text.split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split(/\s+/));
     expect(pins.map(([, f]) => f).sort()).toEqual(["DiagramKit.jsx", "DiagramKit.test.jsx", "diagram-kit.css", "diagramKit.js", "diagramKit.test.js"]);
     for (const [h, f] of pins) expect(createHash("sha256").update(fs.readFileSync(path.join(dir, f))).digest("hex"), f).toBe(h);

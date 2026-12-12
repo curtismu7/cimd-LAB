@@ -15,7 +15,7 @@ const sourceTest = (...args) => {
   if (!source) return it.skip(...args);
   return it(...args);
 };
-const revision = 'a50e01ad9ef98af8a0b62e83e68bd1a193bebedd';
+const revision = 'fd2b93bb894ffa61f5e642dfc42771b1e8f0a86d';
 const read = file => fs.readFileSync(path.join(root, file));
 const digest = file => createHash('sha256').update(read(file)).digest('hex');
 const pinEntry = line => line.match(/^[0-9a-f]{64} {2}(\S+)$/)?.[1];
@@ -34,6 +34,10 @@ const rewrites = new Map([
   ['web/src/agent-run/ConsoleViews.jsx', text => text.replace('../top-menu/ShellBar.jsx', '../console-shell/ShellBar.jsx').replace('../story/useAutoStory.js', '../console-story/useAutoStory.js')],
   ['web/src/agent-run/ConsumerViews.jsx', text => text.replace('../top-menu/ShellBar.jsx', '../console-shell/ShellBar.jsx').replace('../story/useAutoStory.js', '../console-story/useAutoStory.js')],
   ['web/src/agent-run/rightDragScroll.js', text => text.replace('../top-menu/pageScroll', '../console-shell/pageScroll')],
+  ['web/src/agent-run/beat.test.jsx', text => text.replace(
+    'expect(css).toContain("@media (max-width: 899px) { .agentcol { height: auto; max-height: none; } }");',
+    '// CIMD retains its mobile evidence order alongside the canonical narrow dock.\n    expect(css).toContain("@media (max-width: 899px) { .agentcol { max-height: none; } .evcol { order: -1; } }");'
+  )],
   // The relocated Console-only engines import their own sisters by a local path.
   ...['autoHost.js', 'autoScript.js', 'autoStory.test.jsx', 'useAutoStory.js'].map(name => [movedStory(`web/src/story/${name}`), text => text.replaceAll('../story/', '../console-story/')]),
 ]);
@@ -145,7 +149,7 @@ describe('CIMD merged-kit Console source adoption', () => {
     for (const token of ['"Agent activity"', 'Active Tokens', '"console-resize', 'inline Trace keeps request and response independently disclosed']) expect(read('web/src/agent-run/ConsoleViews.test.jsx').toString()).toContain(token);
     expect(read('web/src/console-shell/TopMenu.jsx').toString()).toContain('aria-label="Reset the lab"');
     const topology = read('web/src/agent-run/TopologyView.jsx').toString();
-    for (const token of ['data-console={data.console || undefined}', 'console: futureEdges || undefined', 'const nextZoom = Math.min(1, Math.max(minZoom, proposed.zoom))']) expect(topology).toContain(token);
+    for (const token of ['data-console={data.console || undefined}', 'const readableZoom = Math.min(cap, Math.max(minimumZoom, 0.85))', 'const actual = flow.getViewport()']) expect(topology).toContain(token);
     const css = read('web/src/agent-run/console.css').toString();
     for (const token of ['.console-grid {', '.console-diagram__resize {', '.console-view[data-tone="dark"]', '.console-modal {']) expect(css).toContain(token);
     const diagram = read('web/src/diagram-kit/DiagramKit.jsx').toString();

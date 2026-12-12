@@ -1,4 +1,4 @@
-# Based on AI-DEMO-Standalone shared/diagram-kit at a50e01ad9ef98af8a0b62e83e68bd1a193bebedd. CIMD retains named DiagramKit geometry/focus adaptations.
+# Based on AI-DEMO-Standalone shared/diagram-kit at fd2b93bb894ffa61f5e642dfc42771b1e8f0a86d. CIMD retains named DiagramKit geometry/focus adaptations.
 cc986376f4c2dff862d2ccc11d5f0b7737600744c59ac629cf236781a852892d  DiagramKit.jsx
 f1ffda5397d21b7b2c3f17e8005922c754f7bde7f950938a294632a6271928d8  DiagramKit.test.jsx
 0114ce07b6d335d730258cc408bc099f6010bc49e38dc5706db92c2f77342cf9  diagram-kit.css

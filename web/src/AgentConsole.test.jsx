@@ -10,6 +10,12 @@ import { LAB_ID } from './AgentConsole.jsx';
 import { useCallback, useState } from 'react';
 import ShellBar from './console-shell/ShellBar.jsx';
 
+const renderedFlow = vi.hoisted(() => ({ current: null }));
+vi.mock('@xyflow/react', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, ReactFlow: (props) => { renderedFlow.current = props; return <actual.ReactFlow {...props} />; } };
+});
+
 function Lab({ source = 'mock' }) {
   const [header, setHeader] = useState(null);
   // App's onConsoleHeader is stable too: reporting the lifted controls must not re-render this parent into a loop.
@@ -92,6 +98,29 @@ describe('CIMD Console → Agent + Evidence', () => {
     expect(screen.getByTestId('agent-status')).not.toHaveTextContent('Refused');
   });
 
+  it('groups all repeated local-guide records while an expected refusal stays secondary to overall completion', async () => {
+    const user = userEvent.setup();
+    const steps = Array.from({ length: 15 }, (_, index) => ({ title: `Local expectation ${index + 1}`, ok: true, source: 'lab', expectedRefusal: index === 2, detail: index === 2 ? 'Expected and received HTTP 400' : 'The expected result matched' }));
+    fetch.mockResolvedValueOnce(response({ reply: '15 of 15 expected results matched.', run: { ok: true }, observation: { kind: 'tester', runId: 'tester-expected-refusal' }, steps }));
+    render(<Lab />);
+    await user.click(screen.getByTestId('console-prompt-tester'));
+    expect(await screen.findByTestId('console-progress-status')).toHaveAttribute('data-outcome', 'PERMIT');
+    expect(screen.getByTestId('console-progress-status')).toHaveTextContent('Run complete · 15 of 15 steps');
+    expect(screen.getByTestId('console-trace-3')).toHaveAttribute('data-verdict', 'deny');
+    expect(screen.getByTestId('console-refusal')).toHaveAttribute('data-expected', 'true');
+    expect(screen.getByTestId('console-refusal')).toHaveTextContent('Expected refusal matched the returned lab response.');
+    expect(screen.getByTestId('topology-canvas')).toBeInTheDocument();
+    expect(renderedFlow.current.edges).toHaveLength(1);
+    expect(renderedFlow.current.edges[0]).toMatchObject({ id: 'h1', source: 'lab', target: 'CIMD lab' });
+    // This real React Flow renderer intentionally paints no measured arrow in
+    // zero-size JSDOM; inspect its exact model. Browser geometry is separate.
+    const labels = renderedFlow.current.children.flatMap(child => child?.props?.items || []);
+    expect(labels).toHaveLength(1);
+    expect(labels[0]).toMatchObject({ id: 'h1', text: 'Lab checks · steps 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15' });
+    expect(renderedFlow.current.nodes.map(node => node.id)).toEqual(['page', 'lab', 'gateway', 'CIMD lab']);
+    expect(renderedFlow.current.nodes.map(node => node.data.label)).toEqual(['Your request', 'CIMD scripted guide', 'Named lab workflow', 'CIMD lab']);
+  });
+
   it('preserves each returned outcome and distinguishes simulated, local and real evidence', () => {
     const refused = guideHops({ run: { ok: false }, observation: { kind: 'h2' }, steps: [
       { title: 'Discovery returned', ok: true, source: 'mock' },
@@ -107,6 +136,10 @@ describe('CIMD Console → Agent + Evidence', () => {
     expect(outcomeOf(tester[0], tester)).toEqual(['Failed', 'bad']);
     const recorded = guideHops({ steps: [{ title: 'Matching expectation', ok: true, source: 'lab', detail: 'Expected match; got match' }] });
     expect(outcomeOf(recorded[0], recorded)).toEqual(['Recorded', 'info']);
+    const expected = guideHops({ run: { ok: true }, observation: { kind: 'tester' }, steps: [{ title: 'Matching expected refusal', ok: true, expectedRefusal: true, source: 'lab', detail: 'Expected and received HTTP 400' }] });
+    expect(expected[0]).toMatchObject({ verdict: 'deny', source: 'lab', decision: { outcome: 'deny', reasons: ['Expected refusal matched the returned lab response.'] } });
+    expect(refusalOf(expected).reason).toBe('Expected refusal matched the returned lab response.');
+    expect(outcomeOf(expected[0], expected)).toEqual(['Refused', 'bad']);
     render(<RunRecord hops={guideHops({ steps: [{ title: 'Matching expectation', ok: true }, { title: 'Failing expectation', ok: false }] })} />);
     expect(screen.getByTestId('run-record').querySelector('.rr__src')).toHaveTextContent('Local lab');
     expect(screen.getByTestId('run-record')).not.toHaveTextContent('Real');
@@ -133,7 +166,7 @@ describe('CIMD Console → Agent + Evidence', () => {
       const separate = render(<Lab />);
       await user.click(screen.getByTestId('console-prompt-probe'));
       expect(await screen.findByTestId('agent-status')).toHaveTextContent('Failed');
-      expect(screen.getByTestId('console-progress-status')).toHaveTextContent('Run complete · 1 of 1 steps');
+      expect(screen.getByTestId('console-progress-status')).toHaveTextContent('Overall run: Failed');
       expect(screen.getByTestId('console-progress-status')).not.toHaveTextContent('Refused');
       expect(screen.getByTestId('agent-status')).not.toHaveTextContent('Refused');
       separate.unmount();
