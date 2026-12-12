@@ -4,7 +4,7 @@
 
 ## Goal
 
-Reconcile the authorized Console corrections with the merged shared shell and Main behavior, then re-vendor the Console family from canonical AI-DEMO-Standalone revision `c158c981435e20eaa5cad645f411a09dac91660e`. Preserve canonical bytes except declared import rewrites, explicitly pinned adapters, and lab-owned additions. Do not restore the superseded nine-tab portal or the unrelated legacy Story implementation.
+Reconcile the authorized Console corrections with the merged shared shell and Main behavior, then re-vendor the Console family from canonical AI-DEMO-Standalone revision `eb271e15e17fdb92dceaeb933d79097c33cc700d`. Preserve canonical bytes except declared import rewrites, explicitly pinned adapters, and lab-owned additions. Do not restore the superseded nine-tab portal or the unrelated legacy Story implementation.
 
 ## Acceptance criteria
 
@@ -27,7 +27,7 @@ Reconcile the authorized Console corrections with the merged shared shell and Ma
 
 ## Protected / out of scope
 
-No deployment, tenant/Real/PingFederate operation, credential, shared-kit/sibling-kit, parent submodule-pin or unrelated Story change. Original `web/src/story/` deletions remain outside the scoped diff. The production browser proof uses only `http://127.0.0.1:5269`, isolated Mock and `PF_BASE_URL=https://pf.invalid:9031`. The lab proxy is not an application dependency.
+No deployment, tenant/Real/PingFederate operation, credential, shared-kit/sibling-kit, parent submodule-pin or unrelated Story change. Original `web/src/story/` deletions remain outside the scoped diff. The production browser proof uses only `http://127.0.0.1:5271`, isolated Mock and `PF_BASE_URL=https://pf.invalid:9031`. The lab proxy is not an application dependency.
 
 ## Verification record — refreshed 2026-12-10
 
@@ -81,8 +81,8 @@ Exact geometry is also written per combination to `*-flow-geometry.json`. Earlie
 - Completed overall-PERMIT tester runs suppress only the overall banner via `run.showRefusal === false`; DENY/ERROR and individual refused hops remain truthful.
 - `ConsoleRunView.jsx` supplies Replay only when an actual replay controller exists and enables active-turn JSON export for local-guide records. Generic `RunDetailsView.jsx` also guards its fallback Replay. Both generic and composed regressions retain the question/answer export and absent broken Replay.
 - Phone geometry remains in `app.css`: compact four-step guide, content-sized Chat, 160px prompt panel, horizontal Category selector, canonical diagram sizing and one shared Reset action. Desktop disclaimer and supported local Start over remain.
-- Canonical family files were re-vendored at `c158…`; declared import/adapters and `Decision.jsx`/README inventory are explicit in `console-adoption.pin.test.js`. No canonical route-label override is silently introduced in this lab.
-- `agent-run.test.jsx` carries exactly three declared, source-reconstructible test-harness adapters: own the Save-click test's native 10-second URL-revocation timer; supply prompt animation frames only to the pure `fitConsoleRoutes` geometry test; and scope the Copy test's clock to its owned set/clearTimeout pair. The route-fitting `24`-attempt bound, `30s` timeout, geometric assertions and Copy's exact 1-before-unmount / 0-after-unmount assertions are unchanged. Manifest/self-hashes bind those bytes. This GitHub Actions-run inventory is plain text because the shipped-file host scanner does not include this spec in its `github.com` exceptions.
+- Canonical family files were re-vendored at `eb271e15…`; declared import/adapters and `Decision.jsx`/README inventory are explicit in `console-adoption.pin.test.js`. No canonical route-label override is silently introduced in this lab.
+- `agent-run.test.jsx` carries exactly two declared, source-reconstructible test-harness adapters: own the Save-click test's native 10-second URL-revocation timer and supply prompt animation frames only to the pure `fitConsoleRoutes` geometry test. Canonical Copy now owns its own timeout and needs no adapter at `eb271e15…`. The route-fitting `24`-attempt bound, `30s` timeout and geometric assertions are unchanged. Manifest/self-hashes bind those bytes. This GitHub Actions-run inventory is plain text because the shipped-file host scanner does not include this spec in its `github.com` exceptions.
 
 ### Scanner and drift attribution
 
@@ -94,3 +94,43 @@ Exact geometry is also written per combination to `*-flow-geometry.json`. Earlie
 The earlier full-artifact review of SHA256 `a4aaedcf664860105ac63f102b52efd6a2b8f8847b7e65db93acf77b3218161d` (`cimd-current-full.diff`, reviewer `ses_da019a29fffe9Z0MrLorwWVaig`) found no new P0–P3 findings; the fresh Sequence measurements answer its older evidence caveat. For the first exact-head CI correction, reviewer `ses_da0098200ffeqDt0bG6jQ8TvwE` independently inspected the four-file diff SHA256 `5db95fa4a6e5d96f2fc8731791307c631e4bf4910bb017c3b67eac9442892161`. It found no P0–P3, but exact-head CI `48548389890` subsequently proved the first timer fix incomplete. For this revised correction, reviewer `ses_d9fff5e40ffeQZk9Z8RO2l4nOj` inspected `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/cimd-save-timer-exact-v2.diff`, SHA256 `d0ca81e235a219e52ce5ffb921dc8988a36d264ba838307b4882a07908da3b58`, against `efce013a3943a0728432ba9174fe892c49d47a72`: **no P0–P3 findings**. It confirmed the synchronous fake-timer boundary and restoration before the asynchronous read, without weakening the turns/hops assertions. That static review does not recompute hashes, execute the suites, waive the four visual failures or turn red CI green. CI **48550916757** subsequently falsified the tested Save-owner explanation. The replacement timeout-scope diff is `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/cimd-timeout-scope-exact.diff`, SHA256 `9a081b387876fc7519fb4dfb11768cb9ba903f85372386a61e7e01f93175d08f`; reviewer `ses_d9fea0320ffeHQdCbmuOcrhgh3` found **no P0–P2 correctness defects**. Its sole P3 was the stale "two adapters" inventory, corrected to "three" before delivery, with dependent hashes resynchronized. It confirmed the unchanged Copy assertions, mirrored reconstruction and scoped scheduler APIs; it also cautioned that fake timeouts remain a global count and this is not root-cause proof. Its review was static, not a test/digest run. Two inventory comments changed, but the timer configuration and product bytes are unchanged.
 
 No direct-loopback browser check, focused test or CI result converts the disclosed flow-caption failure into acceptance. No merge, deployment, tenant call, credential action, sibling-kit change or parent submodule-pin change is authorized by this record.
+
+## Current merge and `eb271e15…` record — 2026-12-12
+
+This section supersedes the older `c158…`/Copy-timer/browser rectangles above. Current canonical revision is `eb271e15e17fdb92dceaeb933d79097c33cc700d`; the App uses the richer `ConsoleRunView` integration and Console-only auto-story files are in `web/src/console-story/`.
+
+### Merge, source and CI
+
+- Merge `33152878071f132e03f7a781cdab6bc19d6ea49a` has parents `8a068fd504c93d2cfdf0a22aef107f372ac8b19f` and `5e96eca601afa45b73d23d3d7155851a076d7f12`; no rebase or force-push. PR #64 remains DRAFT/OPEN/UNMERGED. The scoped merge diff contains no `web/src/story/` deletion.
+- Exact-head CI [48968285328](https://github.com/curtismu7/cimd-LAB/actions/runs/48968285328) on `3315287…`: build (26), doctor, forbidden-strings, gitleaks and Postman PASS; web tests FAIL. Fresh Air reproduces **317/317 server**, **1,620 web PASS / 9 SKIP / 4 FAIL**. Production build, doctor, content-pack validation and deployment-manifest dry run PASS on the same product sources; production build transforms **732 modules**. Source reconstruction/pins **9/9 PASS** against the clean detached `eb271e15…` checkout.
+- The four failures are the stale supplied-graph count in lab-owned `console-readability.test.jsx:82` plus three canonical external-header/Reset cases below. The lab regression is corrected to assert canonical `groupedSupplied`: one grouped **6 operations** label and all six Activity records. Focused Air result: **7 PASS / 3 source-only SKIP**. Canonical product bytes and the two declared harness adapters remain unchanged.
+- Fresh full Air gate after the lab-only expectation correction: **317/317 server PASS; 1,621 web PASS / 9 SKIP / 3 FAIL**, 67 web files pass / 1 fails. Remaining failures are only `ConsoleViews.test.jsx:3785`, `3980`, and `4021`, attributable to canonical `ConsoleViews.jsx:548–568` / `AgentColumn.jsx:794–822` as reviewed below. Exact new-head CI is still required and must not inherit run 48968285328's conclusion.
+
+### Current browser evidence
+
+Isolated production Mock endpoint `http://127.0.0.1:5271`; `/api/info` returns `source:"mock"`, `realAvailable:false`; configured PF origin is the required `pf.invalid`; no external request or browser JS error occurred. The owned server PID 26323 was stopped and its listener verified closed. Evidence root: `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/cimd-eb271e15-browser/`.
+
+| Required check | Result / current evidence |
+|---|---|
+| 1600×1000, 1440×900, 1280×800, 375×812; light/dark; initial → tester → Reset | Captured all eight combinations and inspected desktop, phone and supplementary 2000px captures. `*-load.png`, `*-run.png`, `*-reset.png`; per-run `*.json`. |
+| Tester result and truthful refusal evidence | **PASS** all eight: **Run complete · 18 of 18 steps · Complete**, no contradictory overall Refused banner; individual refusal records remain in Activity. |
+| Compact intro, controls and four working columns | **PASS:** desktop title/summary at y69–118.781; input/Send bottoms at most 596.531 initial and 942.375 completed; phone bottoms 183.188 and 267.188. Desktop first-track width **260px**; 1600 other tracks 357.141/535.703/357.156px; 1440 311.422/467.141/311.438px; 1280 300/378/252px. |
+| Full-height working columns | **PASS:** grid track y/bottom 152.375/955.375 (1600), 153.969/854.969 (1440), 153.969/754.969 (1280). Tokens borders extend 1px below the other cards, matching the 803/800/701px measured grid. |
+| Populated idle diagram | **FAIL visibility:** the neutral two-actor graph exists below the working columns, but is not in the desktop first screen. Initial page heights 1105 (1600), 1006 (1440), 906 (1280). |
+| Desktop populated request flow, caption/legend/actor clearance | **PARTIAL:** current grouped **18 operations** is unclipped and clears both legend and actor boxes at all three desktop widths. **FAIL first-screen visibility:** actor boxes are entirely below each viewport. |
+| Phone request flow and external guide | **FAIL:** current actors are y351.250–421.250 and caption y319.125–343.375, mutually clear. The canvas is y270.188–470.188 with the external guide intended at y470.188–500.188, but final `console.css:539` overrides `overflow:visible` from line 521 with `overflow:hidden`. The guide is clipped/overlapped by the next Preset Prompts panel; the actor's long subtitle also clips here. See current `375x812-flow.png` and `*-run.png`, not the older 230px rectangles. |
+| Sequence labels | **PASS:** full-size SVG 1195×1214px; 18 step labels, all within it. Scroller 1195/1009px desktop and 1195/315px phone; `scrollLeft` reaches 186 and 880 respectively. No text shrinking or label disabling. |
+| Show details | **PASS:** global Show details → Sequence and per-turn Show details both add **zero `/api/chat` requests** at desktop/phone × light/dark; selected Evidence is populated. |
+| Reset | **PASS browser production path:** all eight combinations clear evidence and composer without repeating a request. This does not waive the three canonical fixture failures. |
+| Current screenshot/light-dark exception | Visual acceptance remains **HOLD**, not inferred from the compact introduction, completed run or Sequence passes. |
+
+Current geometry JSON: `*-flow-geometry-new.json`, `1600x1000-{light,dark}-details.json`, `375x812-{light,dark}-details.json`; flow-only images are `*-flow.png`. Supplementary 2000px is not a substitute for a required viewport.
+
+### Exact kit-owned blockers after review
+
+1. **Canonical external-header Reset coordination (P1)** — `web/src/agent-run/ConsoleViews.jsx:548–568` plus `AgentColumn.jsx:794–822`: the external-shell fixtures with their own `onStartOver` produce terminal Reset before the asynchronous prerequisite and two starts at `ConsoleViews.test.jsx:3980` and `4021`; prerequisite expectation at line 3785 receives one start instead of zero. `web/src/ConsoleRunView.jsx:129–143` intentionally supplies neither `layoutProps.onStartOver` nor `shellBar.resetStartOver`, so this was not reproduced in CIMD's production browser path.
+2. **Desktop layout (P2)** — canonical `console.css:44–51` orders the full-height working grid before the diagram; `ConsoleViews.jsx:176–279` independently calculates its height. Completed-run canvas/actor positions: **960.375 / 1028.813–1098.813 at 1600×1000**; **860.969 / 929.406–999.406 at 1440×900**; **760.969 / 829.406–899.406 at 1280×800**. 2000px supplementary capture uses the same allocation.
+3. **Phone clipping (P2)** — canonical `console.css:521–530` reserves the external guide but line 539 restores canvas clipping. In addition, phone Chat is content-sized while `ConsoleRunView.jsx`'s working grid is still a `data-seven-tracks` grid: its prompts/Activity use the compact small-panel defaults, so the completed diagram starts y270.188, just after Chat ends y265.188, even though base visual order assigns Chat first, diagram second and prompts third. The actual packed order is Chat → diagram → prompts. These are canonical sizing/interaction questions, not undocumented lab CSS overrides.
+4. **Stale grouping regression (P2)** — former `console-readability.test.jsx:74–82` contradicted canonical `TopologyView.jsx:661–688`; the lab-only test expectation is corrected, with no weakening of Activity evidence coverage.
+
+Independent exact-diff review `ses_d95fbaa40ffew6EZXqzl911wOS` supplied these four findings and confirmed no unrelated Story deletion or Console/Details ownership regression. It was read-only: it did not rerun tests, recalculate hashes or compare canonical bytes. The previous four failures are thereby explained, not “fixed by review.” No canonical Reset or geometry blocker is waived.

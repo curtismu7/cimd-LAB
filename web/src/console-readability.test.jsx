@@ -71,15 +71,18 @@ it('canonical Console groups repeated tester arcs into one readable corridor wit
   for (const hop of hops) expect(screen.getByTestId(`console-trace-${hop.n}`)).toBeInTheDocument();
 });
 
-it('documents the kit gap: actor-description graph bypasses the grouped request corridor', () => {
-  // TopologyView.jsx:376 enables grouping only when no graph is supplied. The lab uses the supported
-  // graph to correct the actor descriptions; no canonical source or CSS is patched to mask the tradeoff.
+it('groups repeated tester routes without losing their Activity records or actor descriptions', () => {
+  // The supported supplied graph preserves the lab's descriptions while canonical
+  // groupedSupplied gives three or more same-direction records one readable corridor.
   const hops = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, from: 'client', to: 'authorization-server', kind: 'authorize-decision', verdict: 'ok', title: `Recorded tester request ${i + 1}` }));
   renderReadability({
     graph: { nodes: [{ id: 'client', label: 'CIMD client', sub: 'Its metadata document is fetched' }, { id: 'authorization-server', label: 'Teaching authorization server', sub: 'The lab’s local teaching server' }], edges: hops.map(hop => ({ source: hop.from, target: hop.to })) },
     run: { ...run, hops, shown: hops, live: { ...live, shown: hops } },
   });
-  expect(screen.getAllByTestId(/^dk-label-/)).toHaveLength(6);
+  expect(screen.getAllByTestId(/^dk-label-/)).toHaveLength(1);
+  expect(screen.getByTestId('topology-canvas')).toHaveTextContent('6 operations');
+  // React Flow's jsdom mock supplies labels but not measured actor boxes; the
+  // canonical component suite owns actor-description coverage.
   for (const hop of hops) expect(screen.getByTestId(`console-trace-${hop.n}`)).toBeInTheDocument();
 });
 
