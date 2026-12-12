@@ -1,4 +1,4 @@
-# AI-DEMO-Standalone shared/evidence at c158c981435e20eaa5cad645f411a09dac91660e; reviewed local-record outcome adapter retained.
+# sha256 of the files apps copy unchanged into web/src/evidence/. Re-pin: shasum -a 256 ActorCard.jsx CallLine.jsx MovieReel.jsx RunRecord.jsx SequenceView.jsx StepDetailPanel.jsx Tag.jsx callFixes.test.jsx callLine.test.jsx calls.js evidence.css evidence.test.jsx evidenceFive.test.jsx fixtures.js fixtures.test.jsx lanes.js safeText.js
 6edb1fdb044ae9c6ff77c0bfb45eeba964ac116d1f7d5e1090adcb7ce9dc5acf  ActorCard.jsx
 2ae61a626b3ab8244a624c7491cc641601468513e728b36db9449ddb63b40785  CallLine.jsx
 5c34619928ceb5ac75b4c5848184807ac4bc688b8757636f0dc9c3657393720a  MovieReel.jsx
@@ -12,6 +12,7 @@ d49b1736e783e8261ffc497761956f42fdd0d3002739bd1b5f106737bc941a3f  callLine.test.
 ab36585fe526031c2021dc7365143ac6e5ae6bba12eee4953a95b64a605416f5  evidence.css
 1207e64e4204a4ff29d99171305272f9164ec5008d33eddf76cd4689240d1f99  evidence.test.jsx
 e3cacd8cfa1a6289a2e0119abd5972d90eaa3144e871a695602c47c8b6cec716  evidenceFive.test.jsx
-b87aa5042dd16148f298c4a5ff91a0afea6feb48aed877648bd30f495f08e6f2  fixtures.js
-1c0a8252470718bc1b7630a7cd157ecbe6667a64ee8bcd0746749db9a16aa038  lanes.js
+64a77361f0fabfea253fa609fb0b5c7079f62ab6ab55ce1fa556e8cc742050cd  fixtures.js
+2e678767cbb7918968f91b82ffac38a17873060af9e41a99e49b9fd37befc05f  fixtures.test.jsx
+6fcf62ffad8987cd1dd1080efe6e843025e83ac4eb6f7649818facaeb78e51ef  lanes.js
 1a74e312dda16d9c62e58d71a67d82e81e39309e78b56580f51b6194c749b42f  safeText.js

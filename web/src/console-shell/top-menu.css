@@ -309,6 +309,9 @@
 .shell-bar--console .top-menu__ctl { color: var(--on-box); }
 .shell-bar--console .top-menu__row .tbtn { color: var(--on-box); }
 .shell-bar--console .top-menu__row .tbtn .ic { color: var(--on-box); }
+/* An explicitly supplied horizontal logo uses the same standard bar, theme,
+   overflow steps and controls as every other ShellBar. */
+.shell-bar--std .shell-brand__logo { display: block; max-width: 100%; object-fit: contain; }
 .shell-bar--std .shell-brand__name {
   min-width: 0;
   overflow: hidden;

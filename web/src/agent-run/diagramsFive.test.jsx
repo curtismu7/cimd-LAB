@@ -32,7 +32,7 @@ vi.mock("../diagram-kit/animation/ArrowAnimation.jsx", async (load) => {
   return { ...actual, default: (props) => { anim.last = props; return <actual.default {...props} />; } };
 });
 import { fireEvent, screen } from "@testing-library/react";
-import TopologyView, { clearLayoutCache } from "./TopologyView";
+import TopologyView, { clearLayoutCache, compactConsoleLayout, diagramContentHeight } from "./TopologyView";
 import FlowView, { useContainerFit } from "./FlowView";
 
 const H = (n, from, to, extra = {}) => ({ n, from, to, title: `Step ${n}`, kind: "call", verdict: "ok", mock: true, ...extra });
@@ -45,7 +45,7 @@ const pos = () => Object.fromEntries(rf.last.nodes.map((n) => [n.id, n.position]
 const elkPlaced = () => Object.values(pos()).every((p) => p.x >= 1000);
 
 beforeEach(() => { clearLayoutCache(); rf.fit.length = 0; rf.last = null; rf.viewport = { x: 0, y: 0, zoom: 1 }; elk.pending.length = 0; elk.calls = 0; elk.fail = false; phoneViewport = false; motion(false); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("Topology", () => {
   it("loads ELK lazily: no static import in TopologyView or EvidenceColumn", () => {
@@ -89,12 +89,195 @@ describe("Topology", () => {
     expect(pos()).toEqual(before);
   });
 
-  it("reflows only after a measured supplied phone fit fails, preserving edge identity and explicit Reset", async () => {
+  it("recomputes automatic supplied-graph height after dragging an actor in either direction", () => {
+    const graph = { nodes: [{ id: "app", x: 0, y: 0 }, { id: "as1", x: 300, y: 0 }], edges: [{ id: "request", source: "app", target: "as1", straight: true }] };
+    const onGeometryChange = vi.fn();
+    render(<TopologyView graph={graph} hops={[]} shown={[]} futureEdges fitRoutes runKey="drag-supplied-height" onGeometryChange={onGeometryChange} />);
+    const initial = onGeometryChange.mock.calls.at(-1)[0];
+    expect(initial).toBe(160);
+    act(() => { rf.last.onNodesChange([{ type: "position", id: "app", dragging: true, position: { x: 8, y: 1000 } }]); });
+    // An ordinary supplied actor cannot grow this one-row desktop canvas to
+    // compact/Poppy's 720px allowance; the retained content cap is 420px.
+    expect(onGeometryChange.mock.calls.at(-1)[0]).toBe(420);
+    act(() => { rf.last.onNodesChange([{ type: "position", id: "app", dragging: false, position: { x: 8, y: 0 } }]); });
+    expect(onGeometryChange.mock.calls.at(-1)[0]).toBe(initial);
+  });
+
+  it("keeps the supplied Poppy starter's corridors inside its actor bounds", async () => {
     phoneViewport = true;
-    class MeasuredResize { constructor(callback) { this.callback = callback; } observe(element) { this.callback([{ target: element, contentRect: { width: 313, height: 360 } }]); } unobserve() {} disconnect() {} }
+    const graph = { nodes: [{ id: "browser" }, { id: "agent" }, { id: "idp" }, { id: "api" }], edges: [
+      { source: "browser", target: "agent" }, { source: "agent", target: "browser" },
+      { source: "agent", target: "idp" }, { source: "browser", target: "idp" },
+      { source: "idp", target: "browser" }, { source: "agent", target: "idp" },
+      { source: "agent", target: "api" },
+    ] };
+    render(<TopologyView graph={graph} hops={[]} shown={[]} futureEdges fitRoutes poppyFlow runKey="poppy-starter" />);
+    await flush();
+    expect(rf.last.edges.map(({ id, sourceHandle, targetHandle, data }) => ({ id, sourceHandle, targetHandle, sag: data.sag }))).toEqual([
+      { id: "hdefault-0", sourceHandle: "s-r", targetHandle: "t-l", sag: undefined },
+      { id: "hdefault-1", sourceHandle: "s-b", targetHandle: "t-b", sag: 44 },
+      { id: "hdefault-2", sourceHandle: "s-l", targetHandle: "t-l", sag: 30 },
+      { id: "hdefault-3", sourceHandle: "s-b", targetHandle: "t-t", sag: undefined },
+      { id: "hdefault-4", sourceHandle: "s-r", targetHandle: "t-r", sag: 30 },
+      { id: "hdefault-5", sourceHandle: "s-l", targetHandle: "t-l", sag: 40 },
+      { id: "hdefault-6", sourceHandle: "s-r", targetHandle: "t-r", sag: 30 },
+    ]);
+    for (const edge of rf.last.edges) expect(pos()[edge.source] && pos()[edge.target], edge.id).toBeTruthy();
+    const native = pos();
+    // Poppy keeps its native, non-snake lower grid. Generic supplied reflow is
+    // not allowed to exchange its lower actors or reverse its corridors.
+    await flush();
+    expect(pos()).toEqual(native);
+    expect(native).toEqual({ browser: { x: 0, y: 0 }, agent: { x: 140, y: 0 }, idp: { x: 0, y: 150 }, api: { x: 140, y: 150 } });
+    // The exact handles above, rather than control-point arithmetic, preserve the
+    // native 30/40px corridors. Real browser path sampling checks containment.
+  });
+
+  it("marks an ordinary supplied straight route in the shared renderer without changing its supplied fitting", async () => {
+    phoneViewport = true;
+    const graph = { nodes: ["browser", "idp", "bff", "gateway", "authorize", "mcp"].map((id) => ({ id })), edges: [
+      { id: "h1", source: "browser", target: "idp", label: "Sign in" },
+      { id: "h2", source: "idp", target: "browser", label: "Consent" },
+      { id: "h3", source: "bff", target: "idp", label: "Agent token" },
+      { id: "h4", source: "bff", target: "idp", label: "Exchange" },
+      { id: "h5", source: "bff", target: "gateway", label: "Gateway", straight: true },
+      { id: "h6", source: "gateway", target: "authorize", label: "Authorize" },
+      { id: "h7", source: "gateway", target: "mcp", label: "Tool" },
+    ] };
+    const hops = graph.edges.map((edge, index) => H(index + 1, edge.source, edge.target, { title: edge.label }));
+    const onGeometryChange = vi.fn();
+    render(<TopologyView graph={graph} hops={hops} shown={hops} futureEdges fitRoutes runKey="ordinary-straight-phone" onGeometryChange={onGeometryChange} />);
+    await flush();
+    expect(rf.last.edges.find((edge) => edge.id === "h5").data).toEqual({ straight: true });
+    expect(screen.getByTestId("dk-label-h5").style.transform).not.toContain("translate(50px");
+    // The real final caption rectangles contribute to the supplied phone's
+    // measured content; the authored route still has priority over generated arcs.
+    expect(onGeometryChange.mock.calls.at(-1)[0]).toBeGreaterThanOrEqual(308);
+  });
+
+  it("measures Poppy's outward desktop API detours for its live canvas", async () => {
+    phoneViewport = false;
+    const hops = [
+      H(1, "browser", "agent", { kind: "prompt" }),
+      H(2, "agent", "idp", { kind: "par" }),
+      H(3, "browser", "idp", { kind: "redirect-sign-in" }),
+      H(4, "idp", "browser", { kind: "code-exchange" }),
+      H(5, "agent", "idp", { kind: "poppy-discovery" }),
+      H(6, "agent", "api", { kind: "poppy-session-call" }),
+      H(7, "agent", "browser", { kind: "agent-reply" }),
+    ];
+    const onGeometryChange = vi.fn();
+    render(<TopologyView hops={hops} shown={hops} futureEdges fitRoutes poppyFlow runKey="poppy-live-desktop-height" onGeometryChange={onGeometryChange} />);
+    await flush();
+    expect(diagramContentHeight(compactConsoleLayout(["browser", "agent", "idp", "api"], false, false, true), hops, [], false, false, true, { width: 240, height: 70 })).toBeGreaterThan(240);
+    expect(onGeometryChange.mock.calls.at(-1)[0]).toBeGreaterThan(240);
+  });
+
+  it("publishes room for Poppy's relocated live phone captions", async () => {
+    phoneViewport = true;
+    const hops = [
+      H(1, "browser", "agent", { kind: "prompt" }),
+      H(2, "agent", "idp", { kind: "par" }),
+      H(3, "browser", "idp", { kind: "redirect-sign-in" }),
+      H(4, "idp", "browser", { kind: "code-exchange" }),
+      H(5, "agent", "idp", { kind: "poppy-discovery" }),
+      H(6, "agent", "api", { kind: "poppy-session-call" }),
+      H(7, "agent", "browser", { kind: "agent-reply" }),
+    ];
+    const onGeometryChange = vi.fn();
+    render(<TopologyView hops={hops} shown={hops} futureEdges fitRoutes poppyFlow runKey="poppy-live-height" onGeometryChange={onGeometryChange} />);
+    await flush();
+    // Actual Ask/Answer placement crosses unrelated routes and moves both
+    // captions above the actor grid. The final placement publishes a new height.
+    expect(onGeometryChange.mock.calls.length).toBeGreaterThan(1);
+    const tops = ["h1", "h7"].map((id) => Number(screen.getByTestId(`dk-label-${id}`).style.transform.match(/translate\([^,]+px, (-?[\d.]+)px\)/)?.[1]));
+    expect(Math.max(...tops)).toBeLessThan(0);
+    expect(onGeometryChange.mock.calls.at(-1)[0]).toBeGreaterThan(296);
+  });
+
+  it("reserves a real EdgeLabels observer's multi-line grouped caption height", async () => {
+    class LabelObserver {
+      static instance;
+      constructor(callback) { this.callback = callback; LabelObserver.instance = this; this.targets = []; }
+      observe(target) { if (!this.targets.includes(target)) { this.targets.push(target); target.offsetWidth; } }
+      unobserve(target) { this.targets = this.targets.filter((value) => value !== target); }
+      disconnect() { this.targets = []; }
+    }
+    let observedCaptionMeasurement = false;
+    vi.stubGlobal("ResizeObserver", LabelObserver);
+    const offsets = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    const widths = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get() { return this.classList?.contains("dk-label") ? 67 : offsets.get.call(this); } });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get() {
+      if (this.classList?.contains("dk-label")) {
+        observedCaptionMeasurement = true;
+        queueMicrotask(() => LabelObserver.instance.callback(LabelObserver.instance.targets.map((target) => ({ target }))));
+        return 200;
+      }
+      return widths.get.call(this);
+    } });
+    const labels = Array.from({ length: 18 }, (_, i) => ({ id: `h${i + 1}`, source: "client", target: "authorization-server" }));
+    const graph = { nodes: [{ id: "client" }, { id: "authorization-server" }], edges: labels };
+    const onGeometryChange = vi.fn();
+    try {
+      render(<TopologyView graph={graph} hops={labels.map((edge, i) => H(i + 1, edge.source, edge.target))} shown={labels.map((edge, i) => H(i + 1, edge.source, edge.target))} futureEdges fitRoutes runKey="grouped-caption" onGeometryChange={onGeometryChange} />);
+    expect(await screen.findByTestId("dk-label-h1")).toHaveTextContent("18 operations");
+    act(() => LabelObserver.instance.callback(LabelObserver.instance.targets.map((target) => ({ target }))));
+    // Ordinary supplied height stays static-route owned. Poppy's live-phone
+    // test owns caption growth; this case just needs a stable measured badge.
+    await flush();
+    expect(observedCaptionMeasurement).toBe(true);
+    expect(onGeometryChange).toHaveBeenLastCalledWith(160);
+    const measured = screen.getByTestId("dk-label-h1").style.transform;
+    const previous = onGeometryChange.mock.calls.length;
+    await flush();
+    expect(screen.getByTestId("dk-label-h1").style.transform).toBe(measured);
+    expect(onGeometryChange.mock.calls.length).toBeLessThanOrEqual(previous + 1);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsets);
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", widths);
+    }
+  });
+
+  it("publishes automatic height when revealing an appended supplied detour at unchanged actor positions", () => {
+    const graph = { nodes: [{ id: "app" }, { id: "api" }], edges: [{ source: "app", target: "api" }] };
+    const first = H(1, "app", "api");
+    const second = H(2, "app", "api");
+    const onGeometryChange = vi.fn();
+    const props = { graph, futureEdges: true, fitRoutes: true, runKey: "reveal-height", onGeometryChange };
+    const rendered = render(<TopologyView {...props} hops={[first, second]} shown={[]} />);
+    expect(onGeometryChange).toHaveBeenLastCalledWith(160);
+    rendered.rerender(<TopologyView {...props} hops={[first, second]} shown={[first]} />);
+    // The first record joins the neutral supplied straight route; no detour has been revealed yet.
+    expect(rf.last.edges).toHaveLength(1);
+    expect(onGeometryChange).toHaveBeenLastCalledWith(160);
+    rendered.rerender(<TopologyView {...props} hops={[first, second]} shown={[first, second]} />);
+    expect(rf.last.edges).toHaveLength(2);
+    expect(rf.last.edges[1]).toMatchObject({ id: "h2", sourceHandle: "s-t", targetHandle: "t-t", data: { sag: 44 } });
+    expect(onGeometryChange).toHaveBeenLastCalledWith(196);
+  });
+
+  it("keeps a supplied phone graph at authored 1:1 coordinates in bounded two-axis scrolling, preserving edge identity and explicit Reset", async () => {
+    phoneViewport = true;
+    class MeasuredResize {
+      constructor(callback) { this.callback = callback; this.reported = new WeakSet(); }
+      observe(element) {
+        if (this.reported.has(element)) return;
+        this.reported.add(element);
+        queueMicrotask(() => this.callback([{ target: element, contentRect: { width: 313, height: 360 } }]));
+      }
+      unobserve() {}
+      disconnect() {}
+    }
     vi.stubGlobal("ResizeObserver", MeasuredResize);
     const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function () {
       if (this.classList.contains("tp-canvas")) return { left: 0, top: 0, x: 0, y: 0, width: 313, height: 360, right: 313, bottom: 360, toJSON() {} };
+      if (this.classList.contains("dk-label")) {
+        const transform = this.style.transform.match(/translate\((-?[\d.]+)px, (-?[\d.]+)px\)/);
+        const left = transform ? rf.viewport.x + Number(transform[1]) * rf.viewport.zoom : 0;
+        const top = transform ? rf.viewport.y + Number(transform[2]) * rf.viewport.zoom : 0;
+        return { left, top, x: left, y: top, width: 0, height: 0, right: left, bottom: top, toJSON() {} };
+      }
       const node = this.closest?.(".react-flow__node") || (this.classList.contains("react-flow__node") ? this : null);
       if (node) {
         const actor = node.getAttribute("data-id");
@@ -108,18 +291,31 @@ describe("Topology", () => {
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return this.classList.contains("tp-canvas") ? 360 : 0; } });
     const widths = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
     const heights = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function () { return this.classList.contains("dk-label") ? 200 : 150; });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function () { return this.classList.contains("dk-label") ? 67 : 87; });
     const computedStyle = window.getComputedStyle;
-    vi.spyOn(window, "getComputedStyle").mockImplementation(function (...args) { const style = computedStyle.apply(this, args); if (!args[0]?.classList.contains("tp-node__name")) return style; return new Proxy(style, { get(target, property) { return property === "fontSize" ? "12px" : target[property]; } }); });
+    // This fixture asserts a successful readable reflow, so its simulated names meet the 13px contract.
+    vi.spyOn(window, "getComputedStyle").mockImplementation(function (...args) { const style = computedStyle.apply(this, args); if (!args[0]?.classList.contains("tp-node__name")) return style; return new Proxy(style, { get(target, property) { return property === "fontSize" ? "14px" : target[property]; } }); });
     const wide = [{ id: "app", x: 0, y: 220 }, { id: "as1", x: 520, y: 0 }, { id: "as2", x: 520, y: 440 }, { id: "mcp", x: 1040, y: 440 }];
     const graph = { nodes: wide, edges: [{ id: "request", source: "app", target: "as1", label: "Password grant", sourceHandle: "s-l", targetHandle: "t-r", sag: 77 }] };
     const onSelect = vi.fn();
+    const onGeometryChange = vi.fn();
     const shown = [];
-    const rendered = render(<TopologyView graph={graph} hops={[]} shown={shown} futureEdges fitRoutes runKey="phone-supplied" onSelect={onSelect} />);
-    await waitFor(() => expect(pos()).toEqual({ app: { x: 0, y: 0 }, as1: { x: 163, y: 0 }, as2: { x: 163, y: 108 }, mcp: { x: 0, y: 108 } }));
-    await waitFor(() => expect(document.querySelector(".tp-canvas")?.dataset.fit).toBe("true"));
+    const rendered = render(<TopologyView graph={graph} hops={[]} shown={shown} futureEdges fitRoutes runKey="phone-supplied" onSelect={onSelect} onGeometryChange={onGeometryChange} />);
+    // Supplied authored coordinates are never replaced by a compact grid. The
+    // bounded 1:1 canvas scrolls to their full extent instead.
+    await waitFor(() => expect(pos()).toEqual(Object.fromEntries(wide.map(({ id, x, y }) => [id, { x, y }]))));
+    // The authored extent is larger than the visible phone pane; its complete
+    // measured content height is published without pretending it is fitted.
+    expect(onGeometryChange.mock.calls.at(-1)[0]).toBeGreaterThanOrEqual(240);
+    await waitFor(() => expect(document.querySelector(".tp-canvas")?.dataset.fit).toBe("false"));
+    // The authored sag:77 route is intentionally oversized. Preserve it as a
+    // readable pannable window rather than silently changing the supplied route.
     expect(rf.last.edges.map((edge) => edge.id)).toEqual(["request"]);
     expect(rf.last.edges[0]).toMatchObject({ sourceHandle: "s-l", targetHandle: "t-r", data: { sag: 77 } });
-    expect(document.querySelectorAll(".dk-label")).toHaveLength(0); // no revelation from supplied labels
+    // Authored neutral geometry is described even before a run; no returned evidence is invented.
+    expect(screen.getByTestId("dk-label-request")).toHaveTextContent("Password grant");
+    expect(rf.last.edges[0].className).toMatch(/tp-edge--future/);
     const recorded = { n: 1, from: "app", to: "as1", verdict: "ok", title: "Recorded password grant" };
     const revealed = <TopologyView graph={graph} hops={[recorded]} shown={[recorded]} futureEdges fitRoutes runKey="phone-supplied" onSelect={onSelect} />;
     const pending = <TopologyView graph={graph} hops={[recorded]} shown={[]} futureEdges fitRoutes runKey="phone-supplied" onSelect={onSelect} />;
@@ -141,7 +337,8 @@ describe("Topology", () => {
     expect(rf.last.edges[0]).toMatchObject({ sourceHandle: "s-l", targetHandle: "t-r", data: { sag: 77 } });
     act(() => { rf.last.onNodesChange([{ type: "position", id: "app", dragging: true, position: { x: 8, y: 10 } }]); });
     fireEvent.click(rendered.getByRole("button", { name: "Reset positions" }));
-    expect(pos().app).toEqual({ x: 0, y: 0 });
+    // Reset restores the declared coordinate after dragging without reflowing it.
+    expect(pos().app).toEqual({ x: 0, y: 220 });
     expect(rf.last.edges.map((edge) => edge.id)).toEqual(["request"]);
     cleanup();
     const idless = { ...graph, edges: [

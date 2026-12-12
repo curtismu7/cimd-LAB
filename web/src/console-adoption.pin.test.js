@@ -15,7 +15,7 @@ const sourceTest = (...args) => {
   if (!source) return it.skip(...args);
   return it(...args);
 };
-const revision = 'c158c981435e20eaa5cad645f411a09dac91660e';
+const revision = 'eb271e15e17fdb92dceaeb933d79097c33cc700d';
 const read = file => fs.readFileSync(path.join(root, file));
 const digest = file => createHash('sha256').update(read(file)).digest('hex');
 const pinEntry = line => line.match(/^[0-9a-f]{64} {2}(\S+)$/)?.[1];
@@ -31,10 +31,9 @@ const importAdapters = new Set([
   'web/src/agent-run/ConsumerViews.jsx',
   'web/src/agent-run/rightDragScroll.js',
 ]);
-const testerRefusalAdapter = '  const refusal = refusalOf(evidenceHops);';
-const testerRefusalReplacement = `  // Declared CIMD adapter: its completed tester matrix keeps expected refusals\n  // on their own hops, not as a contradictory overall banner. Canonical default remains unchanged.\n  const refusal = run?.showRefusal === false ? null : refusalOf(evidenceHops);`;
-// Exact test-only adapters, introduced after exact-head CI exposed timer
-// ownership/scope and jsdom scheduling assumptions. No product behavior changes.
+const testerRefusalAdapter = `  const informationalPass = run?.denyAboveResult !== false && explicitRunPass(run?.decision) && evidenceHops.some((hop) => hop?.verdict === "deny");\n  const refusal = run?.stop?.message ? { hop: { to: "the tools/call" }, reason: run.stop.message } : explicitRunPass(run?.decision) && !informationalPass ? null : refusalOf(evidenceHops, informationalPass ? null : run?.decision);`;
+const testerRefusalReplacement = `  const informationalPass = run?.stop?.message ? { hop: { to: "the tools/call" }, reason: run.stop.message } : run?.denyAboveResult !== false && explicitRunPass(run?.decision) && evidenceHops.some((hop) => hop?.verdict === "deny");\n  // Declared CIMD adapter: a completed tester matrix keeps expected refusals on\n  // their own hops, not as a contradictory overall banner.\n  const refusal = run?.showRefusal === false ? null : run?.stop?.message ? { hop: { to: "the tools/call" }, reason: run.stop.message } : explicitRunPass(run?.decision) && !informationalPass ? null : refusalOf(evidenceHops, informationalPass ? null : run?.decision);`;
+// Exact test-only adapters for CI timer ownership and jsdom paint scheduling.
 const testHarnessAdapters = [
   [`  test("a click on Save writes the turns and the hops it was given", async () => {
     const text = async (blob) => (blob.text ? blob.text() : new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsText(blob); }));
@@ -69,25 +68,8 @@ const testHarnessAdapters = [
     expect(d.hops).toHaveLength(UC1_RUN.length);
   });`],
   ['describe("the Console route fit keeps a small diagram large (the Reset control\'s pixel insets are not ratios)", () => {\n', `describe("the Console route fit keeps a small diagram large (the Reset control's pixel insets are not ratios)", () => {\n  // Declared CIMD test adapter: jsdom has no paint scheduler. Paint promptly in\n  // this pure geometry test instead of coupling it to the host's hidden-tab clock.\n  let animationFrame;\n  beforeEach(() => {\n    animationFrame = globalThis.requestAnimationFrame;\n    globalThis.requestAnimationFrame = (callback) => setTimeout(() => callback(Date.now()), 0);\n  });\n  afterEach(() => { globalThis.requestAnimationFrame = animationFrame; });\n`],
-  [`  test("it clears its timer when it goes away", async () => {
-    vi.useFakeTimers();
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
-    const { unmount } = render(<CopyButton text="x" />);
-    await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
-    expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
-    unmount();
-    expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
-  });`, `  test("it clears its timer when it goes away", async () => {
-    // This assertion owns only Copy's timeout. Do not count fake microtasks or
-    // browser schedulers that are not part of this component's cleanup.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
-    const { unmount } = render(<CopyButton text="x" />);
-    await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
-    expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
-    unmount();
-    expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
-  });`],
+  // Copy's canonical test now tracks its own setTimeout/clearTimeout handle;
+  // no fake-clock adapter is needed at eb271e15.
 ];
 const rewrites = new Map([
   ['web/src/agent-run/ConsoleViews.jsx', text => {
@@ -173,9 +155,8 @@ describe('CIMD merged-kit Console source adoption', () => {
       if (rel.endsWith('.test.jsx') || rel.endsWith('.test.js')) continue;
       expect(Buffer.compare(read(rel), fromSource(`web/src/top-menu/${path.basename(file)}`)), rel).toBe(0);
     }
-    const cssManifest = 'web/src/console-shell/top-menu.css.sha256';
-    expect(readPins(cssManifest).map(entry => entry.rel)).toEqual(['top-menu.css']);
-    expect(verifyPins(cssManifest, rel => read(`web/src/console-shell/${rel}`))).toEqual([]);
+    // eb271e15 has one complete top-menu manifest; main's separate CSS pin is gone.
+    expect(readPins('web/src/console-shell/top-menu.sha256').map(entry => entry.rel)).toContain('top-menu.css');
     for (const folder of ['animation', 'controls']) {
       const manifest = `web/src/diagram-kit/${folder}/${folder}.sha256`;
       // Animation follows the merged diagram core. Controls are CIMD's
@@ -212,7 +193,7 @@ describe('CIMD merged-kit Console source adoption', () => {
     for (const token of ['"Agent activity"', 'Active Tokens', '"console-resize', 'inline Trace keeps request and response independently disclosed']) expect(read('web/src/agent-run/ConsoleViews.test.jsx').toString()).toContain(token);
     expect(read('web/src/console-shell/TopMenu.jsx').toString()).toContain('aria-label="Reset the lab"');
     const topology = read('web/src/agent-run/TopologyView.jsx').toString();
-    for (const token of ['data-console={data.console || undefined}', 'console: fitRoutes ? "true" : undefined', 'const nextZoom = Math.min(1, Math.max(minZoom, proposed.zoom))']) expect(topology).toContain(token);
+    for (const token of ['data-console={data.console || undefined}', 'console: fitRoutes ? "true" : undefined', 'const proposed = getViewportForBounds']) expect(topology).toContain(token);
     const css = read('web/src/agent-run/console.css').toString();
     for (const token of ['.console-grid {', '.console-diagram__resize {', ':root[data-theme="dark"] .console-view', '.console-modal {']) expect(css).toContain(token);
     const diagram = read('web/src/diagram-kit/DiagramKit.jsx').toString();

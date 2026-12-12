@@ -2,12 +2,14 @@ import "@testing-library/jest-dom/vitest";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { createPortal } from "react-dom";
 import AgentColumn from "./AgentColumn";
 import EvidenceColumn from "./EvidenceColumn";
 import TokensView from "./TokensView";
 import { useRevealedHops } from "./useRevealedHops";
 import TopologyView, { graphWithRunHops, fitConsoleRoutes } from "./TopologyView";
 import CopyButton from "./CopyButton";
+import { STARTUP_GREETING } from "./startupGreeting";
 import { nowOf } from "./nowLine";
 import { tryNext } from "./tryNext";
 import { governanceOf } from "./governance";
@@ -32,7 +34,8 @@ afterEach(cleanup);
 describe("AgentColumn", () => {
   test("starter first, then the turns; the header says who and the status in words", () => {
     const { rerender } = render(<AgentColumn agent={agent} starter={{ title: "Test agent at Acme", blurb: "Type something." }} status="idle" />);
-    expect(screen.getByTestId("starters")).toHaveTextContent("Test agent at Acme");
+    expect(screen.getByTestId("starters")).toHaveTextContent(STARTUP_GREETING);
+    expect(screen.getByTestId("starters")).not.toHaveTextContent("Test agent at Acme");
     expect(screen.getByTestId("agent-status")).toHaveTextContent("Ready");
     rerender(<AgentColumn agent={agent} status="waiting" turns={[{ id: 1, you: "hello", who: "Agent", text: "hi there", outcome: "PERMIT" }]} />);
     expect(screen.queryByTestId("starters")).toBeNull();
@@ -42,6 +45,63 @@ describe("AgentColumn", () => {
       rerender(<AgentColumn agent={agent} status={s} />);
       expect(screen.getByTestId("agent-status")).toHaveTextContent(w);
     }
+  });
+
+  test("the standard greeting keeps the explanation and returns when the chat clears", () => {
+    const blurb = "Choose an example; the decisions are simulated.";
+    const { rerender } = render(<AgentColumn agent={agent} starter={{ title: "Old task-specific heading", blurb }} turns={[]} />);
+    expect(screen.getByRole("heading", { name: STARTUP_GREETING, exact: true })).toBeInTheDocument();
+    expect(screen.getByTestId("starters")).toHaveTextContent(blurb);
+    rerender(<AgentColumn agent={agent} starter={{ title: "Old task-specific heading", blurb }} turns={[{ id: 1, you: "hello", text: "answer" }]} />);
+    expect(screen.queryByText(STARTUP_GREETING)).toBeNull();
+    expect(screen.getByTestId("turns")).toHaveTextContent("hello");
+    rerender(<AgentColumn agent={agent} starter={{ title: "Old task-specific heading", blurb }} turns={[]} />);
+    expect(screen.getByTestId("starters")).toHaveTextContent(STARTUP_GREETING);
+  });
+
+  test("omitted and title-less object starters greet without inventing a transcript turn", () => {
+    const { rerender } = render(<AgentColumn agent={agent} turns={[]} />);
+    expect(screen.getByTestId("starters")).toHaveTextContent(STARTUP_GREETING);
+    expect(screen.getByTestId("conversation")).toHaveTextContent(STARTUP_GREETING);
+    expect(screen.queryByTestId("turns")).toBeNull();
+    rerender(<AgentColumn agent={agent} starter={{ blurb: "Retain this task-specific explanation." }} turns={[]} />);
+    expect(screen.getByRole("heading", { name: STARTUP_GREETING, exact: true })).toBeVisible();
+    expect(screen.getByTestId("starters")).toHaveTextContent("Retain this task-specific explanation.");
+  });
+
+  test("a custom React starter keeps its own exact greeting and prompt actions", () => {
+    render(<AgentColumn agent={agent} starter={<section data-testid="lab-starter"><h2>{STARTUP_GREETING}</h2><button>Existing prompt</button></section>} turns={[]} />);
+    expect(screen.getByTestId("lab-starter")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Existing prompt" })).toBeInTheDocument();
+  });
+
+  test("custom starter arrays and portals stay custom React nodes", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const pick = vi.fn();
+    const { rerender } = render(<AgentColumn agent={agent} starter={[<h2 key="greeting">{STARTUP_GREETING}</h2>, <button key="prompt" onClick={pick}>Array prompt</button>]} turns={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Array prompt" }));
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("starters")).toBeNull();
+    rerender(<AgentColumn agent={agent} starter={createPortal(<button onClick={pick}>Direct portal prompt</button>, host)} turns={[]} />);
+    fireEvent.click(within(host).getByRole("button", { name: "Direct portal prompt" }));
+    expect(pick).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("starters")).toBeNull();
+    rerender(<AgentColumn agent={agent} starter={<>{createPortal(<><h2>{STARTUP_GREETING}</h2><button onClick={pick}>Portal prompt</button></>, host)}</>} turns={[]} />);
+    fireEvent.click(within(host).getByRole("button", { name: "Portal prompt" }));
+    expect(pick).toHaveBeenCalledTimes(3);
+    expect(screen.queryByTestId("starters")).toBeNull();
+    rerender(<AgentColumn agent={agent} starter={new Set([<h2 key="greeting">{STARTUP_GREETING}</h2>, <button key="prompt" onClick={pick}>Iterable prompt</button>])} turns={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Iterable prompt" }));
+    expect(pick).toHaveBeenCalledTimes(4);
+    expect(screen.queryByTestId("starters")).toBeNull();
+    host.remove();
+  });
+
+  test("an explicit opt-out keeps a fixed fixture's title", () => {
+    render(<AgentColumn agent={agent} starter={{ title: "Different agent", blurb: "Keep this.", greeting: false }} />);
+    expect(screen.getByTestId("starters")).toHaveTextContent("Different agent");
+    expect(screen.queryByText(STARTUP_GREETING)).toBeNull();
   });
 
   test("the dancing Ping mark shows while the agent works, and goes when it answers", () => {
@@ -551,6 +611,22 @@ describe("Topology calls", () => {
     expect(await screen.findByTestId("json-request")).toHaveTextContent("limited");
   });
 
+  test("a within-agent reply note does not add a network actor to the native Console", () => {
+    const external = UC1_RUN.filter((hop) => hop.from !== hop.to);
+    render(<TopologyView hops={UC1_RUN} shown={UC1_RUN} fitRoutes futureEdges JsonView={JsonView} />);
+    expect(screen.getAllByTestId(/^tp-node-/)).toHaveLength(6);
+    expect(screen.queryByTestId("tp-node-agent")).toBeNull();
+    // Ordinary Details retains its actor and its within-agent passport evidence.
+    cleanup();
+    render(<TopologyView hops={UC1_RUN} shown={UC1_RUN} JsonView={JsonView} />);
+    expect(screen.getByTestId("tp-node-agent")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^tp-node-/)).toHaveLength(7);
+    // An externally connected actor is never filtered away with the self-note.
+    cleanup();
+    render(<TopologyView hops={[...external, { ...UC1_RUN.at(-1), from: "agent", to: "mcp" }]} shown={UC1_RUN} fitRoutes futureEdges JsonView={JsonView} />);
+    expect(screen.getByTestId("tp-node-agent")).toBeInTheDocument();
+  });
+
   test("an explicit graph keeps the run hop evidence attached to its edges", async () => {
     const calls = [
       { ...UC1_RUN[0], n: 1, from: "browser", to: "agent", title: "Outgoing check", request: { body: { grant: "limited" } } },
@@ -589,7 +665,7 @@ describe("Topology calls", () => {
     const graph = graphWithRunHops({ nodes: [{ id: "app", label: "ID-JAG Runner (this app)", group: "app" }, { id: "as1", label: "PingFederate · IdP", group: "as1" }], edges: [{ source: "app", target: "as1" }] }, calls);
     expect(graph.nodes.map((node) => node.id)).toEqual(["app", "as1", "bff", "idp"]);
     expect(graph.nodes[0]).toEqual({ id: "app", label: "ID-JAG Runner (this app)", group: "app" });
-    expect(graph.edges.map((edge) => edge.hop?.n)).toEqual([1, 2, 3, 4]);
+    expect(graph.edges.map((edge) => edge.hop?.n)).toEqual(["default-0", 1, 2, 3, 4]);
     expect(graph.edges.at(-1).hop.verdict).toBe("deny");
   });
   test("an unmatched actor is added for evidence instead of hiding its route", () => {
@@ -764,15 +840,17 @@ describe("5. the copy button", () => {
     expect(screen.getByTestId("copy-btn")).toHaveTextContent("Not copied");
   });
   test("it clears its timer when it goes away", async () => {
-    // This assertion owns only Copy's timeout. Do not count fake microtasks or
-    // browser schedulers that are not part of this component's cleanup.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers();
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
+    // The button's own timer, not a count of every pending one: a stray timer from an earlier test made the count flaky in CI.
+    const set = vi.spyOn(globalThis, "setTimeout"), clear = vi.spyOn(globalThis, "clearTimeout");
     const { unmount } = render(<CopyButton text="x" />);
     await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
-    expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
+    const own = set.mock.calls.findIndex(([, delay]) => delay === 1500);
+    expect(own).toBeGreaterThanOrEqual(0); // the Copied -> Copy timer is pending
     unmount();
-    expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
+    expect(clear).toHaveBeenCalledWith(set.mock.results[own].value); // and it is cleared with the button
+    set.mockRestore(); clear.mockRestore();
   });
   test("the button on a reply copies that reply's words and nothing else", async () => {
     const write = vi.fn(() => Promise.resolve());
@@ -1427,6 +1505,9 @@ describe("amendment 1: the evidence column is never blank before the first run",
 });
 
 describe("amendment 2: What to type is a drop-down (the prompt picker)", () => {
+  // A picked prompt types itself unless reduced motion is asked for; these tests read an instant fill (chatControls tests the typing).
+  beforeEach(() => { vi.stubGlobal("matchMedia", (query) => ({ matches: /reduced-motion/.test(query), media: query, addEventListener() {}, removeEventListener() {} })); });
+  afterEach(() => vi.unstubAllGlobals());
   const mk = (over = {}) => {
     const run = vi.fn(), away = vi.fn();
     const picker = { heading: "What to type · Banking", label: "Pick a prompt to run", groups: [
@@ -1930,9 +2011,14 @@ describe("the Console route fit keeps a small diagram large (the Reset control's
   };
   test("a 1500 x 179 canvas with its Reset control fits a two-actor diagram at a readable zoom, never the 0.2 floor", async () => {
     const written = [];
-    const flow = { getViewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport: async (viewport) => { written.push(viewport); } };
-    const fitted = await fitConsoleRoutes(flow, fakeCanvas(1500, 179), { expectedPaths: 1, minZoom: 0.2 });
-    expect(fitted).toBe(true);
-    expect(written.at(-1).zoom).toBeGreaterThan(0.5);
+    vi.useFakeTimers();
+    try {
+      const current = { x: 0, y: 0, zoom: 1 };
+      const flow = { getViewport: () => current, setViewport: async (viewport) => { Object.assign(current, viewport); written.push(viewport); } };
+      const fitting = fitConsoleRoutes(flow, fakeCanvas(1500, 179), { expectedPaths: 1, minZoom: 0.2 });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await fitting).toBe(true);
+      expect(written.at(-1).zoom).toBeGreaterThan(0.5);
+    } finally { vi.useRealTimers(); }
   });
 });
