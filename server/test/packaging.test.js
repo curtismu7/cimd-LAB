@@ -157,7 +157,7 @@ test('deploy refuses an IMAGE containing & | or \\ with an accurate message', ()
 
 function repoFiles(repoRoot = root) {
   const skip = new Set(['node_modules', '.git', 'dist', 'test']);
-  const vendoredPaths = new Set(['web/src/diagram-kit', 'web/src/agent-run', 'web/src/evidence', 'web/src/console-shell', 'web/src/console-story', 'web/src/error-boundary', 'server/src/brand', 'web/src/brand'].map((p) => path.join(repoRoot, ...p.split('/'))));
+  const vendoredPaths = new Set(['web/src/diagram-kit', 'web/src/agent-run', 'web/src/evidence', 'web/src/json', 'web/src/console-shell', 'web/src/console-story', 'web/src/error-boundary', 'server/src/brand', 'web/src/brand'].map((p) => path.join(repoRoot, ...p.split('/'))));
   const files = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

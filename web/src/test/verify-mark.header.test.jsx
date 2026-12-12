@@ -20,7 +20,10 @@ function stubApi(shelf) {
   }));
 }
 
-beforeEach(() => { window.location.hash = ''; });
+beforeEach(() => {
+  window.location.hash = '#console';
+  sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
+});
 
 describe('verification mark in the header', () => {
   it("shows this lab's own mark beside the Shelf link, and no other lab's", async () => {

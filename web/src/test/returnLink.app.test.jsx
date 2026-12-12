@@ -34,9 +34,9 @@ describe("return link", () => {
   it("?from=customer-agent: the strip is the first thing in the page (no banner), header Back in the tools", async () => {
     window.history.replaceState(null, "", "/?from=customer-agent&uc=UC43&vertical=banking");
     render(<App />);
-    expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
     const note = await screen.findByRole("note", NOTE);
-    expect(screen.getByRole('main', { name: 'CIMD Agent Console' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('data-testid', 'console-view');
     expect(note).toHaveTextContent('Opened from Customer Agent LAB · UC43 · banking');
     expect(document.querySelector(".console-shell-page > .return-link--strip")).toBe(note);
     await userEvent.click(screen.getByRole('link', { name: 'Learn' }));
@@ -66,7 +66,7 @@ describe("return link", () => {
     for (const q of ["/", "/?from=elsewhere&uc=UC43", "/?from=customer-agent&uc=%3Cb%3E", "/?from=customer-agent&uc=UC43&vertical=a%20b"]) {
       window.history.replaceState(null, "", q);
       render(<App />);
-      expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
       await userEvent.click(screen.getByRole('link', { name: 'Learn' }));
       await screen.findByRole("heading", { name: "What CIMD is" });
       expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull();

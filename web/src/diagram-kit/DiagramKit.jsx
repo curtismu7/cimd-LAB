@@ -6,9 +6,9 @@
 //   Passport        the details of one expanded box (group, code pointers, reach, arrows in and out)
 //   PassportActions the context an expanded box uses: open another box, close itself, make a link to itself
 //   FitOpen         brings an expanded box fully into view; collapsing it fits the whole diagram again
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { BaseEdge, ViewportPortal, useReactFlow, useStore } from "@xyflow/react";
-import { arrowPath, placeLabels } from "./diagramKit.js";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BaseEdge, ViewportPortal, getStraightPath, useReactFlow, useStore } from "@xyflow/react";
+import { arrowPath, captionRouteCrossings, placeLabels } from "./diagramKit.js";
 
 /* ---------------------------------------------------------------- the arrow */
 
@@ -18,29 +18,35 @@ import { arrowPath, placeLabels } from "./diagramKit.js";
 // more, and spread onto the path they made React print an unknown-prop error on every render (mock v2 acceptance, 2026-12-06).
 export function ArrowNoLabel({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, style, markerStart, markerEnd, interactionWidth }) {
   // A detour routed under (or over, or beside) a box uses the same geometry as the badge placement in diagramKit.js.
-  return <BaseEdge id={id} path={arrowPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, sag: data?.sag })} style={style} markerStart={markerStart} markerEnd={markerEnd} interactionWidth={interactionWidth} />;
+  const path = data?.straight ? getStraightPath({ sourceX, sourceY, targetX, targetY })[0] : arrowPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, sag: data?.sag });
+  return <BaseEdge id={id} path={path} style={style} markerStart={markerStart} markerEnd={markerEnd} interactionWidth={interactionWidth} />;
 }
 
 /* ---------------------------------------------------------------- the labels */
 
 // The boxes as React Flow measured them. (A lab's nodes are controlled, so the sizes are not on them: they are read from the store.)
-const boxesOf = (fallback) => (s) => [...s.nodeLookup.values()].map((n) => ({ id: n.id, x: n.internals.positionAbsolute.x, y: n.internals.positionAbsolute.y, w: n.measured?.width ?? fallback.w, h: n.measured?.height ?? fallback.h }));
+const boxesOf = (fallback) => (s) => {
+  s.updateNodePositions; // subscribe to in-place XYDrag mutations (adoptUserNodes retains equal user nodes)
+  return [...s.nodeLookup.values()].map((n) => ({ id: n.id, x: n.internals.positionAbsolute.x, y: n.internals.positionAbsolute.y, w: n.measured?.width ?? fallback.w, h: n.measured?.height ?? fallback.h }));
+};
 const sameBoxes = (a, b) => a.length === b.length && a.every((n, i) => n.id === b[i].id && n.x === b[i].x && n.y === b[i].y && n.w === b[i].w && n.h === b[i].h);
 
 /**
  * Render inside <ReactFlow>.
  * @param items     [{ id, text, source, target, sourceHandle, targetHandle, active?, dim?, selected?, prefer?, sag? }] one per arrow, in drawing order
- *                  (sag: a same-side detour's depth, the same value its ArrowNoLabel edge gets as data.sag)
+ *                  (sag: a same-side detour's depth, the same value its ArrowNoLabel edge gets as data.sag; straight keeps a direct segment's actual collision geometry)
  * @param pointFor  (box, handleId) => [x, y, Position] | null : slotPoint / sidePoint / inOutPoint from diagramKit.js, or your own
  * @param present   true in presenter mode (bigger type)
  * @param onSelect  (item) => void : makes a label clickable (it then takes clicks); without it labels take none, so boxes under them stay draggable
  * @param fallback  { w, h } the size to assume for a box React Flow has not measured yet
  */
-export function EdgeLabels({ items, pointFor, present = false, onSelect, fallback = { w: 180, h: 60 } }) {
+export function EdgeLabels({ items, pointFor, present = false, onSelect, onPlacementChange = null, fallback = { w: 180, h: 60 }, compactGrid = false, onMeasure = null, onPlace = null }) {
   const boxes = useStore(useMemo(() => boxesOf(fallback), [fallback.w, fallback.h]), sameBoxes); // eslint-disable-line react-hooks/exhaustive-deps
   const els = useRef(new Map());
   const observer = useRef(null);
   const [sizes, setSizes] = useState(() => new Map()); // label id -> { w, h } as drawn; until then the placement estimates
+  const endpoint = useRef(pointFor);
+  endpoint.current = pointFor; // Consumers normally pass an inline pure callback; its identity is not new geometry.
   useEffect(() => {
     observer.current = new ResizeObserver((entries) => setSizes((prev) => {
       let next = null;
@@ -51,25 +57,58 @@ export function EdgeLabels({ items, pointFor, present = false, onSelect, fallbac
       return next || prev;
     }));
     for (const el of els.current.values()) observer.current.observe(el);
-    return () => observer.current.disconnect();
+    return () => { observer.current.disconnect(); observer.current = null; els.current.clear(); };
   }, []);
-  const placed = useMemo(() => {
+  useEffect(() => { onMeasure?.(sizes); }, [sizes, onMeasure]);
+  const [placed, input] = useMemo(() => {
     const by = new Map(boxes.map((b) => [b.id, b]));
-    const input = items.flatMap((e) => {
+    // Every painted route supplies collision geometry, including a future or
+    // otherwise unlabeled route. Only captioned items become placed labels.
+    const geometry = items.flatMap((e) => {
       const a = by.get(e.source); const b = by.get(e.target);
-      const from = a && pointFor(a, e.sourceHandle); const to = b && pointFor(b, e.targetHandle);
-      return from && to && e.text ? [{ id: e.id, text: e.text, from, to, prefer: e.prefer ?? 0, sag: e.sag, size: sizes.get(e.id) }] : [];
+      const from = a && endpoint.current(a, e.sourceHandle); const to = b && endpoint.current(b, e.targetHandle);
+      const preferredAt = e.id && items.find((item) => item.id === e.id)?.at;
+      return from && to ? [{ id: e.id, text: e.text, from, to, at: preferredAt, prefer: e.prefer ?? 0, sag: e.sag, straight: e.straight, size: sizes.get(e.id) }] : [];
     });
-    return placeLabels({ edges: input, boxes, fontPx: present ? 14 : 11 });
-  }, [boxes, items, present, sizes, pointFor]);
+    if (items.some((item) => item.at)) {
+      // Keep caller-supplied clear centers, but route-crossing captions must
+      // yield through the same scorer. Never feed a generated placement back as
+      // a supplied preference: that would oscillate two measured candidates.
+      const corrected = placeLabels({ edges: geometry, boxes, fontPx: present ? 14 : 11, compactGrid });
+      for (const item of items) {
+        if (!item.text || !item.at || !corrected.has(item.id)) continue;
+        const current = corrected.get(item.id);
+        const at = { ...current, ...item.at };
+        const rect = { x: at.x - at.w / 2, y: at.y - at.h / 2, w: at.w, h: at.h };
+        if (!captionRouteCrossings(rect, item.id, geometry)) corrected.set(item.id, at);
+        else {
+          const from = by.get(item.source); const to = by.get(item.target);
+          const dy = from && to ? to.y - from.y : 0;
+          const outsideX = from && to && Math.abs(dy) > 10 ? Math.min(from.x, to.x) - 36 - at.w / 2 : null;
+          if (outsideX !== null) {
+            const outside = { ...at, x: outsideX };
+            const outsideRect = { ...rect, x: outsideX - at.w / 2 };
+            if (!captionRouteCrossings(outsideRect, item.id, geometry)) corrected.set(item.id, outside);
+          }
+        }
+      }
+      return [corrected, geometry];
+    }
+    return [placeLabels({ edges: geometry, boxes, fontPx: present ? 14 : 11, compactGrid }), geometry];
+  }, [boxes, items, present, sizes, compactGrid]);
+  // Height measurement observes the same final rectangles as the painted labels,
+  // including safe supplied centers and unrelated-route relocation. The consumer
+  // compares coordinates and ignores identical maps.
+  useLayoutEffect(() => { onPlace?.(new Map(placed)); }, [placed, onPlace]);
+  useEffect(() => { onPlacementChange?.(placed); }, [placed, onPlacementChange]);
   return (
     <ViewportPortal>
       {items.filter((e) => placed.has(e.id)).map((e) => {
         const at = placed.get(e.id);
         const cls = `dk-label${e.active ? " dk-label--on" : ""}${e.dim ? " dk-label--dim" : ""}${e.selected ? " dk-label--sel" : ""}${onSelect ? " dk-label--click" : ""}`;
         return (
-          <div key={e.id} ref={(el) => { if (el) { els.current.set(e.id, el); observer.current?.observe(el); } else els.current.delete(e.id); }} data-label-id={e.id} data-testid={`dk-label-${e.id}`}
-            className={cls} style={{ ...e.style, transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)`, zIndex: e.active ? 3 : 1 }} onClick={onSelect ? () => onSelect(e) : undefined}>{e.text}</div>
+          <div key={e.id} ref={(el) => { if (el) { els.current.set(e.id, el); observer.current?.observe(el); } else { observer.current?.unobserve(els.current.get(e.id)); els.current.delete(e.id); } }} data-label-id={e.id} data-testid={`dk-label-${e.id}`}
+            className={cls} title={e.title} data-graph-x={at.x} data-graph-y={at.y} style={{ ...e.style, transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)`, zIndex: e.active ? 3 : 1 }} onClick={onSelect ? () => onSelect(e) : undefined}>{e.text}</div>
         );
       })}
     </ViewportPortal>
@@ -81,15 +120,14 @@ export function EdgeLabels({ items, pointFor, present = false, onSelect, fallbac
 /** An expanded box is brought fully into view (zoomed in, up to 100%, so its details are readable); collapsing it fits everything again,
  *  also at most 100% (criterion 26: every fit in Topology and Flow is at most 1:1; React Flow's own default would allow 2x). */
 export function FitOpen({ open, closePadding = 0.12, fitView }) {
-  const rf = useReactFlow();
-  const fit = fitView || rf.fitView;
+  const fitted = fitView || useReactFlow().fitView;
   const was = useRef(null);
   useEffect(() => {
     const before = was.current; was.current = open;
     if (!open && !before) return undefined;
-    const t = setTimeout(() => fit(open ? { nodes: [{ id: open }], padding: 0.2, maxZoom: 1, duration: 250 } : { padding: closePadding, maxZoom: 1, duration: 250 }), 120); // after the box has been re-measured
+    const t = setTimeout(() => fitted(open ? { nodes: [{ id: open }], padding: 0.2, maxZoom: 1, duration: 250 } : { padding: closePadding, maxZoom: 1, duration: 250 }), 120); // after the box has been re-measured
     return () => clearTimeout(t);
-  }, [open, fit, closePadding]);
+  }, [open, fitted, closePadding]);
   return null;
 }
 

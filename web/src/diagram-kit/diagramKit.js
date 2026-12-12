@@ -7,7 +7,7 @@
 // A "graph" is any object shaped { nodes: [{ id, label, sub?, group?, groupLabel?, sources? }], edges: [{ source, target, label? }],
 // groups?: { [key]: { label, color } }, repo?: { url, rev } } - a diagram-studio/1 document already is one, and a lab with its own
 // data shape (nodes and steps, say) maps onto it in a few lines.
-import { getBezierPath, Position } from "@xyflow/react";
+import { getBezierPath, getStraightPath, Position } from "@xyflow/react";
 
 /* ---------------------------------------------------------------- code pointers */
 
@@ -124,7 +124,15 @@ const PAD_X = 7; const PAD_Y = 3;
 
 /** The four control points of the curve React Flow draws, read from its own path string ("M sx,sy C c1x,c1y c2x,c2y tx,ty").
  *  `sag` is a same-side detour's depth (see arrowPath). */
-export function curveOf(from, to, sag) {
+export function curveOf(from, to, sag, straight = false) {
+  // Console's authored straight hop still has four meaningful corner anchors.
+  // Reflect the actual segment rather than asking a cubic helper to invent a bend.
+  if (straight) {
+    // Match React Flow (and ArrowNoLabel), including its reversed endpoint direction.
+    const path = getStraightPath({ sourceX: from[0], sourceY: from[1], targetX: to[0], targetY: to[1] })[0];
+    const n = path.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(Number);
+    return [[n[0], n[1]], [n[0], n[1]], [n[2], n[3]], [n[2], n[3]]];
+  }
   const path = arrowPath({ sourceX: from[0], sourceY: from[1], sourcePosition: from[2], targetX: to[0], targetY: to[1], targetPosition: to[2], sag });
   const n = path.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(Number);
   return [[n[0], n[1]], [n[2], n[3]], [n[4], n[5]], [n[6], n[7]]];
@@ -162,6 +170,23 @@ const hits = (a, b, m) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.
 const area = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 const CLEAR = 4;                                           // px of air kept between a label and a box
 
+// A caption must not be placed over another operation's painted curve. Sample
+// the same cubic used for its own placement; its own caption is naturally on it.
+export function captionRouteCrossings(rect, id, edges) {
+  let count = 0;
+  for (const edge of edges) {
+    if (edge.id === id || !edge.from || !edge.to) continue;
+    const curve = curveOf(edge.from, edge.to, edge.sag, edge.straight);
+    let hit = false;
+    for (let index = 1; index < 100 && !hit; index += 1) {
+      const [x, y] = pointAt(curve, index / 100);
+      hit = x > rect.x + 1 && x < rect.x + rect.w - 1 && y > rect.y + 1 && y < rect.y + rect.h - 1;
+    }
+    if (hit) count += 1;
+  }
+  return count;
+}
+
 /**
  * @param edges  [{ id, text, from: [x, y, position], to: [x, y, position], prefer, size, sag? }] in drawing order; `prefer` is a sideways
  *               offset in px to try first; `size` is the label's measured { w, h } once the browser has drawn it (until then it is
@@ -175,9 +200,10 @@ export function placeLabels({ edges, boxes, fontPx = 11 }) {
   for (const e of edges) {
     if (!e.text) continue;
     const { w, h } = e.size?.w > 0 && e.size?.h > 0 ? e.size : labelSize(e.text, fontPx);
-    const curve = curveOf(e.from, e.to, e.sag);
+    const curve = curveOf(e.from, e.to, e.sag, e.straight);
     const step = h + 4;
-    const sides = [...new Set([e.prefer ?? 0, ...SIDE_STEPS.map((k) => k * step)])];
+    const prefer = e.at ? e.at.y - pointAt(curve, 0.5)[1] + h / 2 : e.prefer;
+    const sides = [...new Set([prefer ?? 0, ...SIDE_STEPS.map((k) => k * step)])];
     let best = null; let bestScore = Infinity;
     search: for (const side of sides) {
       for (const t of T) {
@@ -186,9 +212,10 @@ export function placeLabels({ edges, boxes, fontPx = 11 }) {
         const padded = { x: r.x - CLEAR, y: r.y - CLEAR, w: w + 2 * CLEAR, h: h + 2 * CLEAR };
         const onBox = boxes.reduce((sum, b) => sum + area(padded, b), 0) / (padded.w * padded.h);   // share of the label (with its air) on a box
         const onLabel = placed.filter((q) => hits(r, q, 3)).length;
-        const score = onBox * 8 + onLabel * 5 + Math.abs(side) / step * 0.3 + Math.abs(t - 0.5);
+        const onRoute = captionRouteCrossings(r, e.id, edges);
+        const score = onBox * 8 + onLabel * 5 + onRoute * 3 + Math.abs(side) / step * 0.3 + Math.abs(t - 0.5);
         if (score < bestScore) { best = r; bestScore = score; }
-        if (!onBox && !onLabel) { best = r; break search; }
+        if (!onBox && !onLabel && !onRoute && !(e.at && (side !== prefer || t !== 0.5))) { best = r; break search; }
       }
     }
     placed.push(best);

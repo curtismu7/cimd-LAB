@@ -245,8 +245,7 @@ describe("AgentColumn Beat dock and focus", () => {
     const desktop = css.slice(css.indexOf("@media (min-width: 900px)"), css.indexOf(".wtt__picker"));
     expect(desktop).toContain(".agentcol { position: sticky; top: var(--s-4); max-height: calc(100dvh - 2 * var(--s-4)); }");
     expect(desktop).toContain(".agentcol__scroll { flex: 1 1 auto; overflow-y: auto; }");
-    // CIMD retains its mobile evidence order alongside the canonical narrow dock.
-    expect(css).toContain("@media (max-width: 899px) { .agentcol { max-height: none; } .evcol { order: -1; } }");
+    expect(css).toContain("@media (max-width: 899px) { .agentcol { height: auto; max-height: none; } }");
     expect(css).toContain(".beat { min-width: 0; overflow-wrap: anywhere; }");
   });
 

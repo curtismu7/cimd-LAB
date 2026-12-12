@@ -5,7 +5,9 @@
 //
 // The view interface (read through a getter, so Story always sees the latest render):
 //   { view: 'site' | 'full' | 'details', setView(v), sendPrompt(text), answerHold(approve), runHops() -> hops,
-//     busy: boolean (a run is pending or still being revealed), held: boolean (the run waits at a hold), mode: 'mock' | 'real' (anything but 'mock' is Real),
+//     busy: boolean (a run is pending or still being revealed), held: boolean (the run waits at a hold),
+//     holdApproved: false once a hold is declined or dismissed; the kit supplies this from the lab's story prop,
+//     mode: 'mock' | 'real' (anything but 'mock' is Real),
 //     modeKnown: boolean (the lab has read its mode; useAutoStory never starts before it is true), open() (opens the consumer view's corner
 //     panel if the visitor closed it; called before a step that uses the assistant) }
 // busy, held and mode may also be functions. The kit calls update() on every render; a run starts when busy turns on and lands when it turns off (or
@@ -16,6 +18,7 @@ const val = (x) => (typeof x === 'function' ? x() : x);
 const SETTLE_MS = 60;   // a view switch re-renders the page before the next target is looked for
 const HOP_MARKS = '[data-hop-index], .react-flow__edge[data-id^="h"]';
 const EVIDENCE = { css: '[data-testid="evidence-column"]' };   // a hop on a view that marks no hop points here
+const last = (desc) => desc?.last ? desc : { ...desc, last: true };
 export const RUN_TIMEOUT_REASON = 'The run did not finish in time. Press Next to carry on, or Exit.';
 
 // The page is laid out (a browser) when an element has boxes; jsdom has none, so tests pass their own isVisible.
@@ -74,8 +77,10 @@ export function createAutoHost({ api, site, prompts, overrides = null, names = {
   const mode = modeNow();   // the walk is built for the mode it started in; a change of mode ends it (update())
   const startView = val(a0.view) || 'site';
   const consumerView = startView === 'details' ? 'site' : startView;   // "site" in the walk means the consumer look the visitor started from
-  const st = { starts: 0, ends: 0, busy: !!val(a0.busy), held: !!val(a0.held), asking: -1, runs: [] };
+  const st = { starts: 0, ends: 0, busy: !!val(a0.busy), held: !!val(a0.held), asking: -1, runs: [], holdApproved: [] };
   const subs = new Set(); let waiters = []; let engine = null;
+  const holdAnswers = [];
+  const answers = () => [...(root?.querySelectorAll?.('[data-testid="turn-answer"]') || [])].filter(isVisible);
   const opts = { site, prompts, mode, overrides, names };
   const built = buildAutoStory({ ...opts, runs: st.runs });
   const doc = built.doc;
@@ -83,13 +88,12 @@ export function createAutoHost({ api, site, prompts, overrides = null, names = {
 
   const hopsMarked = () => !!root?.querySelector?.(HOP_MARKS);
   let marksWaited = false;
-  // Console is an outer shell around Classic: its walk target is the remembered consumer look, not the outer name.
-  const wanted = (v) => (v === 'details' || consumerView === 'console' ? (v === 'details' ? 'details' : 'site') : consumerView);
+  const wanted = (v) => (v === 'details' ? 'details' : consumerView);
   const sleep = (ms) => new Promise((res) => T.setTimeout(res, ms));
   // Before a step: switch to the view it needs (nothing else), then, for a step with waitMs (a hop row that may still be revealing), wait for its target.
   const prepare = (s) => async () => {
     const a = api(); const now = val(a.view); const want = wanted(s.view);
-    if (s.view && ((now === 'details') !== (want === 'details') || (want !== 'details' && now === 'console'))) { a.setView(want); await sleep(SETTLE_MS); }
+    if (s.view && (now === 'details') !== (want === 'details')) { a.setView(want); await sleep(SETTLE_MS); }
     // a step on the consumer view that uses the assistant (its composer, a hold, the answer): open a corner panel the visitor closed (never a send)
     if (want !== 'details' && (s.prompt || s.live === 'answer') && typeof a.open === 'function') { a.open(); await sleep(SETTLE_MS); }
     // wait for a hop still being revealed, but only on a view that marks hops at all (one that marks none would cost waitMs per bubble)
@@ -110,7 +114,13 @@ export function createAutoHost({ api, site, prompts, overrides = null, names = {
   const landedFor = (i) => { const m = askedAt[i]; return !!m && (st.ends > m.ends || (st.held && !m.held)); };
   const toEngine = (s) => ({
     ...s,
-    target: !s.target ? undefined : s.target.hop !== undefined ? () => q(s.target) || (hopsMarked() ? null : q(EVIDENCE)) : s.trigger === 'run-done' && Number.isInteger(s.ask) ? () => (landedFor(s.ask) ? q(s.target) : null) : () => q(s.target),
+    // An accepted hold closes its Beat before the retry lands. Only this
+    // hold's recorded answer belongs to it: never spotlight an older turn.
+    target: !s.target ? undefined : s.target.hop !== undefined ? () => q(s.target) || (hopsMarked() ? null : q(EVIDENCE))
+      : s.prompt?.hold ? () => q(last(s.target)) || (() => {
+        const before = holdAnswers[s.ask];
+        return before ? answers().find((el) => !before.includes(el)) || null : null;
+      })() : s.trigger === 'run-done' && Number.isInteger(s.ask) ? () => (landedFor(s.ask) ? q(s.target) : null) : () => q(s.target),
     before: s.view || s.waitMs || s.prompt ? prepare(s) : undefined,
     live: s.live === 'answer' ? answerText : undefined,
   });
@@ -122,7 +132,7 @@ export function createAutoHost({ api, site, prompts, overrides = null, names = {
     const hops = api().runHops?.();
     if (!Array.isArray(hops)) return;
     st.runs[st.asking] = hops.slice();
-    const next = buildAutoStory({ ...opts, runs: st.runs });
+    const next = buildAutoStory({ ...opts, runs: st.runs.map((hops, i) => ({ hops, holdApproved: st.holdApproved[i] })) });
     const after = engine ? engine.state().index : steps.length - 1;
     expandInPlace(steps, next.steps.map(toEngine), { after, doc, nextDoc: next.doc });
   };
@@ -135,17 +145,29 @@ export function createAutoHost({ api, site, prompts, overrides = null, names = {
   };
   const notify = () => subs.forEach((f) => { try { f(); } catch { /* a listener must not stop the story */ } });
 
-  let ended = false;
+  let storyEnded = false;
   function update() {
-    if (engine && !ended && modeNow() !== mode) { ended = true; try { engine.exit(); } catch { /* the walk is over either way */ } return; }   // Mock <-> Real: end the Story, never carry on in the other mode
+    if (engine && !storyEnded && modeNow() !== mode) { storyEnded = true; try { engine.exit(); } catch { /* the walk is over either way */ } return; }   // Mock <-> Real: end the Story, never carry on in the other mode
     const a = api(); const busy = !!val(a.busy); const held = !!val(a.held);
     let changed = false;
     if (busy && !st.busy) { st.starts += 1; changed = true; }
     if (!busy && st.busy) { st.ends += 1; changed = true; }
     const reachedHold = held && !st.held;
     if (held !== st.held) changed = true;
+    if (reachedHold && st.asking >= 0) {
+      st.holdApproved[st.asking] = undefined;
+      holdAnswers[st.asking] = answers();
+    }
+    if (st.held && !held && st.asking >= 0) {
+      const approved = val(a.holdApproved);
+      st.holdApproved[st.asking] = approved === false ? false : undefined;
+    }
     st.busy = busy; st.held = held;
-    if ((!busy && changed && !held) || reachedHold) landed();
+    // Some adapters keep `held` true from the first reveal until their one
+    // approved retry has landed. A held run may therefore expose more hops on
+    // an idle render without a new busy cycle. Refresh its current run only;
+    // there is no additional send, start, end or target press.
+    if ((!busy && (changed || st.held)) || reachedHold) landed();
     if (changed) { notify(); settle(); }
   }
 
@@ -186,5 +208,5 @@ export function createAutoHost({ api, site, prompts, overrides = null, names = {
     header: () => root?.querySelector?.('.shell-bar') || null,
   };
 
-  return { host, steps, doc, built, startView, update, attach: (e) => { engine = e; }, state: () => ({ ...st, runs: [...st.runs] }) };
+  return { host, steps, doc, built, startView, update, attach: (e) => { engine = e; }, state: () => ({ ...st, runs: [...st.runs], holdApproved: [...st.holdApproved] }) };
 }

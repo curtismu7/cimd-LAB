@@ -6,15 +6,6 @@ const hops = [{ n: 1, from: "agent", to: "gateway", title: "Check request", kind
 const base = { hops, shown: hops, started: true, selected: null, working: false };
 afterEach(cleanup);
 describe("EvidenceColumn final UI wiring", () => {
-  it("can be titled Decision in Console without changing the default Details heading", () => {
-    render(<EvidenceColumn {...base} title="Decision" ariaLabel="Decision" />);
-    expect(screen.getByRole("region", { name: "Decision" })).toHaveAttribute("data-testid", "evidence-column");
-    expect(screen.getByRole("heading", { name: "Decision" }).querySelector(".step-num")).toHaveTextContent("2");
-    cleanup();
-    render(<EvidenceColumn {...base} />);
-    expect(screen.getByRole("region", { name: "Evidence" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Evidence" })).toBeInTheDocument();
-  });
   it("keeps Sequence as the default and Flow opt-in with one reel strip", () => {
     render(<EvidenceColumn {...base} views={["sequence", "reel", "flow"]} runKey="one" flowControls={{ revealed: 1, total: 1 }} />);
     expect(screen.getByTestId("evpanel")).toHaveAttribute("data-view", "sequence");
@@ -34,7 +25,6 @@ describe("EvidenceColumn final UI wiring", () => {
     expect(document.querySelector(".verdict__mark")).toHaveAttribute("width", "36");
     expect(document.querySelector(".verdict__mark")).toHaveAttribute("height", "36");
     rerender(<EvidenceColumn {...base} decision={{ outcome: "OTHER", text: "Raw outcome." }} />);
-    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("OTHER");
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("OTHER");
     expect(screen.getByTestId("verdict-banner")).toHaveAttribute("data-verdict", "none");
   });

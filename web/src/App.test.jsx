@@ -10,12 +10,19 @@ import { renderHook } from '@testing-library/react';
 import { reduce, initial } from './stepper.js';
 import { loadDiagram, DIAGRAM_IDS } from './diagrams/index.js';
 import { api } from './api.js';
+import { MOCK_TABLE } from '../../server/src/gateway-sim-table.js';
+import { CLAIMS, TAGS, NOT_STATED, WHY, SLIDE, BANNER_TEXT } from '../../server/src/gateway-sim-claims.js';
+import { DEFAULTS, LIMITS, DOCUMENTS, FAILURE_POLICIES, METADATA_TAGS } from '../../server/src/gateway-sim.js';
 
 const json = (data, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => data });
 
 beforeEach(() => {
+  window.location.hash = '#console';
+  sessionStorage.setItem('agentRun.console:cimd-details', JSON.stringify('console'));
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (url === '/api/config') return json({ version: '0.1.0', pfBase: 'https://pf.example:9031', ownClientIdConfigured: false, clientDev: { clientId: 'https://client.dev/oauth/metadata.json' } });
+    if (url === '/api/gateway-sim/info') return json({ schema: 'cimd-gateway-sim/1', banner: BANNER_TEXT, slide: SLIDE, tags: TAGS, claims: CLAIMS, notStated: NOT_STATED, why: WHY, defaults: DEFAULTS, limits: LIMITS, documents: DOCUMENTS, failurePolicies: FAILURE_POLICIES, metadataTags: METADATA_TAGS });
+    if (url === '/api/gateway-sim/mock') return json(MOCK_TABLE);
     return json({ ok: true });
   }));
 });
@@ -26,7 +33,7 @@ describe('presenter mode keys', () => {
   const press = (key, init = {}, target = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
   const presenting = () => screen.getByTestId('presenter').getAttribute('aria-pressed') === 'true';
   const learn = async () => {
-    await userEvent.click(screen.getByTestId('nav-learn'));
+    await userEvent.click(screen.getByRole('link', { name: 'Learn' }));
     return screen.findByRole('heading', { name: 'What CIMD is' });
   };
 
@@ -94,12 +101,12 @@ describe('tabs and cross-cutting chrome', () => {
     expect(modal).toHaveTextContent('MOCK');
     expect(modal).toHaveTextContent(MODE_LINES.mock);
     expect(document.querySelector('.page > .banner')).toBeNull();
-    expect(await screen.findByRole('region', { name: 'Agent' })).toBeInTheDocument();
-    await user.click(screen.getByTestId('nav-pf'));
+    expect(await screen.findByTestId('console-view')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'PingFederate as server' }));
     expect(await screen.findByRole('heading', { name: /PingFederate as the authorization server/ })).toBeInTheDocument();
-    await user.click(screen.getByTestId('nav-lab'));
+    await user.click(screen.getByRole('link', { name: 'Lab as server' }));
     expect(await screen.findByRole('heading', { name: /The lab as the authorization server/ })).toBeInTheDocument();
-    await user.click(screen.getByTestId('nav-talk'));
+    await user.click(screen.getByRole('link', { name: 'Talk track' }));
     expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
     await user.click(screen.getByTestId('presenter'));
     expect(document.querySelector('.page > .banner')).toBeNull();
@@ -110,16 +117,19 @@ describe('tabs and cross-cutting chrome', () => {
   it('omits the version control while keeping the neighboring header actions', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('region', { name: 'Agent' });
+    await screen.findByTestId('console-view');
     expect(screen.queryByTestId('version')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
     expect(screen.getByTestId('view-menu')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset the lab' })).toBeInTheDocument();
-    expect(screen.getByTestId('help-menu')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Postman' })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('help-menu'));
+    expect(screen.getByRole('menuitem', { name: 'Download Postman collection' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Menu' }));
     const sheet = within(screen.getByTestId('menu-sheet'));
     expect(sheet.queryByRole('button', { name: '0.1.0' })).not.toBeInTheDocument();
-    expect(sheet.getByRole('button', { name: 'Reset the lab' })).toBeInTheDocument();
+    expect(sheet.getByTestId('sheet-reset')).toHaveTextContent('Reset');
   });
 
   it('Reset calls POST /api/reset', async () => {
@@ -132,7 +142,7 @@ describe('tabs and cross-cutting chrome', () => {
 
 describe('shared header navigation', () => {
   beforeEach(() => { sessionStorage.setItem('cimd-mode-seen-mock', '1'); });
-  const names = ['Agent Console', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
+  const names = ['Console', 'Agent chat', 'Details', 'Learn', 'PingFederate as server', 'Lab as server', 'CIMD on the MCP gateway', 'Stories', 'Talk track'];
 
   it('marks one current page, has one header, and labels ordinary workflow landmarks', async () => {
     const user = userEvent.setup();
@@ -141,7 +151,7 @@ describe('shared header navigation', () => {
     expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
     const nav = screen.getByRole('navigation', { name: 'Lab sections' });
     expect(within(nav).getAllByRole('link').map(link => link.textContent)).toEqual(names);
-    expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByTestId('nav-learn')).not.toHaveAttribute('aria-current');
     await user.click(screen.getByTestId('nav-learn'));
     expect(await screen.findByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
@@ -150,34 +160,33 @@ describe('shared header navigation', () => {
     expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
   });
 
-  it('keeps the one controlled composer and its draft on Stories, Talk track and back', async () => {
+  it('keeps one controlled composer through Details, workflow pages and the shared navigation', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const input = await screen.findByTestId('composer-input');
-    await user.type(input, 'Keep my draft');
-    for (const view of ['nav-stories', 'nav-talk', 'nav-chat']) {
-      await user.click(screen.getByTestId(view));
-      expect(screen.getAllByTestId('composer-input')).toHaveLength(1);
-      expect(screen.getByTestId('composer-input')).toBe(input);
-      expect(input).toHaveValue('Keep my draft');
-      expect(screen.getByTestId('composer-send')).toHaveClass('primary');
-      if (view !== 'nav-chat') {
-        await user.click(screen.getByTestId('presenter'));
-        expect(screen.getByTestId('composer-input')).toBe(input);
-        expect(screen.getByTestId('composer-input')).not.toBeVisible();
-        expect(document.querySelector('.ca-agent-host')).toHaveAttribute('aria-hidden', 'true');
-        expect(screen.queryByRole('region', { name: 'Agent' })).toBeNull();
-        await user.click(screen.getByTestId('presenter'));
-        expect(screen.getByTestId('composer-input')).toBeVisible();
-      }
-    }
-    await user.click(screen.getByTestId('nav-learn'));
-    expect(screen.getByTestId('composer-input')).not.toBeVisible();
+    await screen.findByTestId('console-view');
+    const input = document.getElementById('cimd-details-composer');
+    await user.type(input, 'An unsent question');
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
+    await user.click(screen.getByRole('link', { name: 'Details' }));
+    await waitFor(() => expect(document.querySelector('.ca-view')).toHaveAttribute('data-ca-view', 'details'));
+    expect(screen.getByTestId('nav-details')).toHaveAttribute('aria-current', 'page');
+    expect(document.getElementById('cimd-details-composer')).toBe(input);
+    expect(input).toHaveValue('An unsent question');
+    expect(screen.getByTestId('agent-run')).toBeInTheDocument();
+    expect(screen.getAllByTestId('shell-bar')).toHaveLength(1);
+    await user.click(screen.getByTestId('presenter'));
+    expect(input).not.toBeVisible();
     expect(document.querySelector('.ca-agent-host')).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.queryByRole('region', { name: 'Agent' })).toBeNull();
-    await user.click(screen.getByTestId('nav-chat'));
-    expect(screen.getByTestId('composer-input')).toBe(input);
-    expect(input).toHaveValue('Keep my draft');
+    await user.click(screen.getByTestId('presenter'));
+    expect(input).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'Learn' }));
+    expect(await screen.findByRole('heading', { name: 'What CIMD is' })).toBeInTheDocument();
+    expect(document.querySelector('.ca-agent-host')).toHaveAttribute('aria-hidden', 'true');
+    await user.click(screen.getByRole('link', { name: 'Console' }));
+    await waitFor(() => expect(document.querySelector('.ca-view')).toHaveAttribute('data-ca-view', 'console'));
+    expect(document.getElementById('cimd-details-composer')).toBe(input);
+    expect(input).toHaveValue('An unsent question');
+    expect(fetch.mock.calls.filter(([url]) => url === '/api/chat')).toHaveLength(0);
   });
 
   it('all destinations are keyboard-focusable links and the phone sheet has the same destinations', async () => {
@@ -188,10 +197,11 @@ describe('shared header navigation', () => {
     await user.click(screen.getByTestId('nav-talk'));
     expect(await screen.findByRole('heading', { name: /talk track/i })).toBeInTheDocument();
     await user.click(screen.getByTestId('menu-button'));
-    expect(screen.getByTestId('sheet-nav-chat')).toHaveAttribute('href', '#chat');
-    await user.click(screen.getByTestId('sheet-nav-chat'));
-    expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('sheet-nav-console')).toHaveAttribute('href', '#console');
+    await user.click(screen.getByTestId('sheet-nav-console'));
+    expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByTestId('menu-sheet')).not.toBeInTheDocument();
+    expect(document.querySelector('.ca-slot > .ca-agent-host #cimd-details-composer')).not.toBeNull();
     expect(screen.getAllByTestId('agent-column')).toHaveLength(1);
   });
 });

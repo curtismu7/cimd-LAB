@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import useAgentChat from '../useAgentChat.js';
 import { createPortal, flushSync } from 'react-dom';
 
 import ChatPanel from '../chat-agent/ChatPanel.jsx';
 
-import { api } from '../api.js';
 import { visible } from '../safeText';
 
 export const CHAT_NOTE = {
@@ -20,51 +20,31 @@ export const STARTERS = [
 ];
 
 
+// Standalone tests/uses retain the local store; production always supplies its one App-owned store.
+function StandaloneAgentChatView(props) {
+  const chat = useAgentChat({ resetKey: props.resetKey, source: props.source });
+  return <ChatView {...props} chat={chat} />;
+}
+export default function AgentChatView(props) {
+  return props.chat ? <ChatView {...props} /> : <StandaloneAgentChatView {...props} />;
+}
+
 // CIMD's lab-specific result presenter surrounds the byte-pinned shared component. The shared panel
 // handles the conversation and busy state; this wrapper owns actions, evidence, Retry and Start over.
-export default function AgentChatView({ resetKey, source, onObserve, onNavigate, onFreshNavigate, sendPrimary = false }) {
-  const [meta, setMeta] = useState(null);
-  const [guideEnabled, setGuideEnabled] = useState(source !== 'real');
-  const [turns, setTurns] = useState([]);
-  const [error, setError] = useState(null);
-  const [errorTab, setErrorTab] = useState(null);
-  const [lastPrompt, setLastPrompt] = useState(null);
-  const [retryPrompt, setRetryPrompt] = useState('');
-  const [busy, setBusy] = useState(false);
+function ChatView({ resetKey, source, onObserve, onShowDetails, onNavigate, onFreshNavigate, sendPrimary = false, chat }) {
+  const { turns, error, errorTab, lastPrompt, retryPrompt, busy, meta, guideEnabled, setGuideEnabled, send, clear: clearConversation, retry: retryConversation } = chat;
   const [input, setInput] = useState('');
   const draftInput = useRef(null);
   const [panelKey, setPanelKey] = useState(0);
   const sharedForm = useRef(null);
   const sharedInput = useRef(null);
   const [formSlot] = useState(() => document.createElement('div'));
-  const pending = useRef(null);
-  const abort = useRef(null);
-  useEffect(() => () => { abort.current?.abort(); }, []);
-  const generation = useRef(0);
   const viewRef = useRef(null);
   const chatPanelRef = useRef(null);
   const real = source === 'real';
 
-  useEffect(() => {
-    let live = true;
-    api.chatMeta().then(result => { if (live && result.ok) setMeta(result.data); });
-    return () => { live = false; };
-  }, []);
-
-  const clear = () => {
-    generation.current += 1;
-    abort.current?.abort();
-    pending.current = null;
-    setPanelKey(key => key + 1);
-    setTurns([]);
-    setError(null);
-    setErrorTab(null);
-    setLastPrompt(null);
-    setRetryPrompt('');
-    setBusy(false);
-    setInput('');
-  };
-  useEffect(() => { clear(); setGuideEnabled(source !== 'real'); }, [resetKey, real]);
+  const clear = () => { clearConversation(); setPanelKey(key => key + 1); setInput(''); };
+  useEffect(() => { setPanelKey(key => key + 1); setInput(''); }, [resetKey, real]);
 
 
 
@@ -74,46 +54,9 @@ export default function AgentChatView({ resetKey, source, onObserve, onNavigate,
   };
 
   const retry = () => {
-    const prompt = lastPrompt;
-    clear();
-    setRetryPrompt(prompt);
-    setInput(prompt);
-  };
-
-
-
-  const send = (message) => {
-    if (pending.current) return pending.current;
-    setRetryPrompt('');
-    const id = generation.current;
-    const request = (async () => {
-      setBusy(true);
-      setLastPrompt(message);
-      setError(null);
-      setErrorTab(null);
-      abort.current = new AbortController();
-      const result = await api.chat(message, [], abort.current.signal, guideEnabled);
-      if (id !== generation.current) return null;
-      if (!result.ok) {
-        setError(result.data?.message || 'The lab did not answer. No action is claimed; retry or use another tab.');
-        if (['pf', 'lab', 'h2'].includes(result.data?.destination)) setErrorTab(result.data.destination);
-        return null;
-      }
-      const data = result.data ?? {};
-      if (typeof data.reply !== 'string') {
-        setError('The lab returned an incomplete response. No action is claimed; retry or use an existing tab.');
-        return null;
-      }
-      setTurns(previous => [...previous.slice(-39), { message, ...data }]);
-      return { text: data.reply, run: data.run ?? null };
-    })().catch(() => {
-      if (id === generation.current) setError('The lab did not answer. No action is claimed; retry or use an existing tab.');
-      return null;
-    }).finally(() => {
-      if (id === generation.current) { setBusy(false); pending.current = null; }
-    });
-    pending.current = request;
-    return request;
+    setInput(lastPrompt || retryPrompt);
+    retryConversation();
+    setPanelKey(key => key + 1);
   };
 
   const sendDraft = useCallback(() => {
@@ -161,12 +104,13 @@ export default function AgentChatView({ resetKey, source, onObserve, onNavigate,
       {errorTab && <button type="button" onClick={() => navigate(errorTab)} disabled={busy}>Open {errorTab === 'pf' ? 'PingFederate as server' : errorTab === 'h2' ? 'gateway simulation' : 'Lab as server'}</button>}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
-    {turns.map((turn, index) => <section key={`${index}-${turn.message}`} className="chat-local-evidence" data-testid="chat-evidence" aria-label={`Evidence for: ${turn.message}`}>
+    {turns.map(turn => <section key={turn.id} className="chat-local-evidence" data-testid="chat-evidence" aria-label={`Evidence for: ${turn.message}`}>
       {turn.destination && <button type="button" data-testid="chat-destination" onClick={() => navigate(turn.destination)}>{turn.destination === 'pf' ? 'Open PingFederate as server' : turn.destination === 'lab' ? 'Open Lab as server' : 'Open gateway simulation'}</button>}
       {Array.isArray(turn.steps) && turn.steps.length > 0 && <details>
         <summary>Evidence from this run ({turn.steps.length})</summary>
         <ol>{turn.steps.slice(0, 64).map((step, stepIndex) => <li key={stepIndex}><strong>{visible(step.title ?? '')}</strong> <span className="tag-badge">{visible(step.label ?? '')}</span><p>{visible(step.detail ?? '')}</p></li>)}</ol>
       </details>}
+      {turn.run?.details && <button type="button" className="primary" onClick={() => onShowDetails?.(turn)} data-testid="chat-details">Show details</button>}
       {turn.observation?.kind && turn.observation?.runId && <p className="hint">Observability: this chat used the existing <strong>{String(turn.observation.kind)}</strong> endpoint. <button type="button"   onClick={() => onObserve?.(turn.observation)} data-testid="chat-observe">View the record for run {visible(turn.observation.runId)}</button>.</p>}
     </section>)}
     <p className="hint">This is a bounded lab guide, not a general-purpose assistant. Never enter credentials or secrets. Explore the existing tabs for full documents, traces and configuration.</p>

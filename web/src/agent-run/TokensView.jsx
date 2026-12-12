@@ -212,11 +212,7 @@ export default function TokensView({ shown, selected, onSelect, JsonView, expect
   // never takes away the token the visitor clicked.
   const tokensNow = useRef(tokens);
   tokensNow.current = tokens;
-  useEffect(() => {
-    const onHop = tokensNow.current.filter((x) => x.seen.some((s) => s.n === selected));
-    // Keep the clicked token when this same hop carries several; only choose its first token for a newly selected hop.
-    setPicked((previous) => (onHop.find((x) => x.id === (selectedTokenId ?? previous)) || onHop[0])?.id ?? previous);
-  }, [selected, selectedTokenId]);
+  useEffect(() => { const t = tokensNow.current.find((x) => x.seen.some((s) => s.n === selected)); if (t) setPicked(t.id); }, [selected]);
 
   const withDiff = shown.filter((h) => h.claimDiff && (h.claimDiff.before || h.claimDiff.after));
   const cur = tokens.find((t) => t.id === (selectedTokenId ?? pick)) || tokens[0];

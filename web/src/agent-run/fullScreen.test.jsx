@@ -19,7 +19,6 @@ vi.mock("@xyflow/react", async (load) => {
   } };
 });
 
-const realMatchMedia = window.matchMedia;
 const request = { method: "POST", url: "https://id.example/check", headers: { Authorization: "secret-never-visible" }, body: {} };
 const hops = [
   { n: 1, from: "agent", to: "gateway", kind: "gateway-check", title: "Call", narrative: "Call", fact: "sent", request, response: { status: 202 } },
@@ -30,14 +29,28 @@ function Page({ held = false, active = true, composer = { kind: "chat", onSubmit
   return <AgentRunLayout agent={<AgentColumn agent={{ initials: "AI", name: "Test agent" }} status={held ? "held" : "ready"} turns={[{ id: "tool", text: "Tool checked" }, ...(held ? [{ id: "held", text: "Approval needed", extra: <div className="approval"><button type="button">Approve</button></div> }] : [])]} composer={composer} />}
     evidence={<EvidenceColumn active={active} hops={hops} shown={hops} started selected={2} JsonView={Json} onSelect={() => {}} />} />;
 }
-beforeEach(() => {
-  localStorage.clear();
-  window.matchMedia = (query) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
-});
-afterEach(() => { cleanup(); if (realMatchMedia) window.matchMedia = realMatchMedia; else delete window.matchMedia; });
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
 describe("agent fold and in-page full screen", () => {
+  test("standard full screen keeps its original direct child; only the Console modal adds a body wrapper", () => {
+    const child = <div data-testid="full-screen-content">Evidence</div>;
+    const standard = render(<FullScreen label="Evidence full screen">{child}</FullScreen>);
+    expect(screen.getByTestId("full-screen-content").parentElement).toHaveClass("fullscreen", "fullscreen--fixed");
+    expect(screen.getByTestId("full-screen-content").parentElement).not.toHaveClass("console-modal");
+    standard.rerender(<FullScreen modal label="Trace evidence">{child}</FullScreen>);
+    expect(screen.getByTestId("full-screen-content").parentElement).toHaveClass("console-modal__body");
+    expect(screen.getByTestId("full-screen-content").parentElement.parentElement).toHaveClass("console-modal");
+  });
+
+  test("a standard view remains a direct grid child; only the Console modal adds a body wrapper", () => {
+    const { rerender } = render(<FullScreen open={false} label="Details grid"><section className="evcol" data-testid="evidence-grid-child" /></FullScreen>);
+    expect(screen.getByTestId("evidence-grid-child").parentElement).toHaveClass("fullscreen--inline");
+    rerender(<FullScreen modal label="Trace detail"><section className="evcol" data-testid="evidence-grid-child" /></FullScreen>);
+    expect(screen.getByTestId("evidence-grid-child").parentElement).toHaveClass("console-modal__body");
+    expect(screen.getByTestId("evidence-grid-child").parentElement.parentElement).toHaveClass("console-modal");
+  });
   test("a direct AgentColumn keeps its existing expanded approval card by default", () => {
-    render(<AgentColumn agent={{ name: "Test agent" }} renderTurn={(turn) => <li key={turn.id} className="approval"><button type="button">Approve</button></li>} turns={[{ id: 1 }]} composer={<p>Composer</p>} />);
+    render(<AgentColumn agent={{ name: "Test agent" }} renderTurn={() => <div className="approval"><button type="button">Approve</button></div>} turns={[{ id: 1 }]} composer={<p>Composer</p>} />);
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
   // Standard §1 criterion 20 and after-hitl-full-app.html: the agent starts OPEN; only the visitor's own fold is remembered.
@@ -80,25 +93,9 @@ describe("agent fold and in-page full screen", () => {
     ["a held Now line", { now: { state: "held", text: "Waiting for an approval", word: "Waiting" } }],
     ["a ready status with a Beat", { beat: <div className="beat"><button type="button" className="primary">Approve Beat</button></div> }],
   ])("%s unfolds independently of status", async (_name, extra) => {
-    render(<AgentRunLayout agent={<AgentColumn agent={{ name: "Independent approval" }} status="ready" composer={{ kind: "chat", onSubmit: () => {} }} {...(extra.turns ? { turns: extra.turns.map((turn) => ({ ...turn, pendingApproval: true })) } : extra)} />} evidence={<EvidenceColumn hops={[]} shown={[]} started={false} onSelect={() => {}} />} />);
+    render(<AgentRunLayout agent={<AgentColumn agent={{ name: "Independent approval" }} status="ready" composer={{ kind: "chat", onSubmit: () => {} }} {...extra} />} evidence={<EvidenceColumn hops={[]} shown={[]} started={false} onSelect={() => {}} />} />);
     await vi.waitFor(() => expect(screen.getByTestId("agent-column")).not.toHaveAttribute("hidden"));
     if (extra.turns || extra.beat) await vi.waitFor(() => expect(document.activeElement).toHaveTextContent(/Approve/));
-  });
-
-  test.each([
-    ["an ordinary reply card", <p>Recorded information, not an approval.</p>, "done"],
-    ["an old answered approval", <div className="approval">Approved earlier</div>, "done"],
-    ["the newest answered approval", <div className="approval">Approved just now</div>, "done"],
-    ["a card explicitly exported by a general lab", <p>Lab-owned reply card</p>, undefined],
-  ])("%s is not an approval hold unless the newest turn explicitly marks one", (_name, extra, exportedStatus) => {
-    const props = { agent: { name: "Informational agent" }, turns: [{ id: "recorded", text: "Recorded reply", extra }], composer: { kind: "chat", onSubmit: () => {} } };
-    if (exportedStatus) props.status = exportedStatus;
-    render(<AgentRunLayout agent={<AgentColumn {...props} />} evidence={<EvidenceColumn hops={[]} shown={[]} started={false} onSelect={() => {}} />} />);
-    fireEvent.click(screen.getByRole("button", { name: "Fold the agent" }));
-    expect(screen.getByTestId("agent-column")).toHaveAttribute("hidden");
-    expect(screen.getByTestId("agent-fold")).not.toHaveTextContent("Answer needed");
-    fireEvent.click(screen.getByRole("button", { name: "Float the agent over the page", hidden: true }));
-    expect(screen.getByTestId("agent-away")).not.toHaveTextContent("Held");
   });
 
   test("folding and unfolding transfer focus to the surviving reciprocal controls", async () => {

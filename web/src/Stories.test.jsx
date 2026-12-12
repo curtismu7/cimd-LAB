@@ -17,6 +17,7 @@ beforeEach(() => {
   mode = 'local';
   document.documentElement.removeAttribute('style');
   vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url === '/api/info') return json({ source: 'mock', realAvailable: false });
     if (url === '/api/config') return json({ mode, customer });
     if (url === '/api/stories') return json({ verticals: [{ id: 'travel', label: 'Travel' }, { id: 'banking', label: 'Banking' }, { id: 'healthcare', label: 'Healthcare' }, { id: 'airline', label: 'Airline' }], default: 'banking' });
     const m = /^\/api\/stories\/(\w+)$/.exec(url);

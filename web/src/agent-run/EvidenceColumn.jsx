@@ -12,7 +12,6 @@ import TokensView from "./TokensView";
 import PingSpinner from "./PingSpinner";
 import { saveRun } from "./runFile";
 import { actorOf, labPrefKey, laneVar, readPref, writePref } from "../evidence/lanes";
-import Decision, { bannerOf } from "./Decision";
 
 // The evidence column of the standard agent-run page. Five views of ONE run, chosen with small chips (criterion 26): Sequence (the live
 // SequenceView, lanes drawn from the whole run via castHops so nothing shifts when a hop lands), Movie reel (a player), Topology (diagram-kit,
@@ -53,7 +52,9 @@ const AVAILABLE = ALL;
 // AgentRunLayout (or this column's own labId prop), else the first segment of the page path (https://local.ping-devops.com:8443/<lab>/),
 // or "root" for a lab served at "/" (lanes.js labPrefKey).
 const LABELS = { sequence: "Sequence", reel: "Movie reel", topology: "Topology", tokens: "Tokens", flow: "Flow" };
+const BANNER = { PERMIT: ["ALLOWED", "allow"], DENY: ["REFUSED", "deny"], HOLD: ["WAITING FOR APPROVAL", "wait"] };
 // An outcome this banner does not know is never read as ALLOWED: it shows its own word on a neutral card (a lab passes decision={null} when it has no verdict to claim).
+const bannerOf = (d) => BANNER[d.outcome] || [d.outcome ? String(d.outcome).slice(0, 40) : "RESULT", "none"];
 const shownTool = (hops) => [...(hops || [])].reverse().find((hop) => hop.kind === "tool-dispatched");
 // Fullscreen resizes the live view container; the diagram's existing resize observer retains visited positions.
 const STARTER_CAST = ["browser", "idp", "agent", "gateway", "authorize", "mcp"];
@@ -68,7 +69,7 @@ const STARTER = {
 export default function EvidenceColumn({
   hops, shown, selected, onSelect, onCloseDetail, decision, started, views = ALL, graph, tokenKinds, view, onView, defaultView = "sequence",
   viewContent = {}, JsonView, expectAct, count, headerExtra, lead, replace, hint, working, onReplay, saveTurns, holds = "pause", starterCast = STARTER_CAST, onSkip, noViewText, children, real = false,
-  runKey = "", flowControls = true, stale = false, active = true, onCallChange, labId: ownLabId, title = "Evidence", ariaLabel = title, topologyProps = {},
+  runKey = "", flowControls = true, stale = false, active = true, onCallChange, labId: ownLabId,
 }) {
   const root = useRef(null);
   const panel = useRef(null);
@@ -99,7 +100,7 @@ export default function EvidenceColumn({
   const on = controlled ? view : own;
   const choose = (v) => { if (!controlled) setOwn(v); if (onView) onView(v); };
   const visibleDecision = stale ? null : decision;
-  const [word] = visibleDecision ? bannerOf(visibleDecision) : [];
+  const [word, cls] = visibleDecision ? bannerOf(visibleDecision) : [];
   const detail = on !== "flow" && shown.length > 0 && selected != null && shown.some((hop) => hop.n === selected);
   // The run is stopped at a hold right now (not a terminal one): only then does a full-screen bar say "Waiting for approval".
   const lastHeld = holds !== "terminal" && shown.length > 0 && shown[shown.length - 1].verdict === "held";
@@ -108,8 +109,7 @@ export default function EvidenceColumn({
   useEffect(() => { if (full && !fullOn) setFull(null); }, [full, fullOn]);
   const detailsAvailable = detail && fullOn === "view";
   const detailsVisible = !fullOn || fullOn === "detail" || showDetail;
-  // A completed HOLD is a Decision record, unlike an active composer hold with no Decision. Announce the former.
-  const complete = Boolean(started) && !working && (!lastHeld || visibleDecision?.outcome === "HOLD") && hops.length > 0 && shown.length >= hops.length;
+  const complete = Boolean(started) && !working && !lastHeld && hops.length > 0 && shown.length >= hops.length;
   const actions = Boolean(started) && hops.length > 0;
   // Prev / Next walk the steps shown so far, never a step the run has not reached.
   // Full screen never sits on a row of its own (criterion 20). Sequence and Movie reel carry Details and Full screen at the right end of
@@ -125,7 +125,7 @@ export default function EvidenceColumn({
     if (!hops.length) return <p className="ev-muted ev-starter__line" data-testid={`${v}-starter`}>{STARTER[v]}</p>;
     if (v === "sequence") return <SequenceView hops={shown} castHops={hops} actorStrip={false} selected={selected} onSelect={onSelect} tools={viewTools} labId={labId} />;
     if (v === "reel") return <div className="reel-main" aria-label="Movie reel"><MovieReel hops={shown} selected={selected} onSelect={onSelect} holds={holds} tools={viewTools} labId={labId} /></div>;
-    if (v === "topology") return <TopologyView hops={hops} shown={shown} selected={selected} onSelect={onSelect} graph={graph} JsonView={JsonView} runKey={runKey} {...topologyProps} />;
+    if (v === "topology") return <TopologyView hops={hops} shown={shown} selected={selected} onSelect={onSelect} graph={graph} JsonView={JsonView} runKey={runKey} />;
     if (v === "flow") return <FlowView hops={hops} shown={shown} selected={selected} onSelect={onSelect} onCloseDetail={onCloseDetail} runKey={runKey} controls={flowControls === false ? null : typeof flowControls === "object" ? flowControls : {}} JsonView={JsonView} active={active} labId={labId} />;
     return <TokensView shown={shown} selected={selected} onSelect={onSelect} tokenKinds={tokenKinds} JsonView={JsonView} expectAct={expectAct} />;
   };
@@ -137,10 +137,10 @@ export default function EvidenceColumn({
     {on && !detail && shown.length > 0 && hint && <p className="ev-muted">{hint}</p>}
   </>;
   return (
-    <section ref={root} className="evcol" aria-label={ariaLabel} data-testid="evidence-column">
+    <section ref={root} className="evcol" aria-label="Evidence" data-testid="evidence-column">
       <p className="sr-only" role="status" data-testid="verdict-announce">{active && complete && visibleDecision ? `${word}. ${visibleDecision.text || ""}` : ""}</p>
       <header className="evcol__head">
-        <h2 className="evcol__title"><span className="step-num" aria-hidden="true">2</span>{title}</h2>
+        <h2 className="evcol__title"><span className="step-num" aria-hidden="true">2</span>Evidence</h2>
         <span className="ev-muted" data-testid="evidence-count">{count !== undefined ? count : started ? `${shown.length} of ${hops.length} hops` : "nothing run yet"}</span>
         {working && <PingSpinner size={22} label="Drawing the run…" className="evcol__spinner" />}
         {headerExtra}
@@ -154,7 +154,13 @@ export default function EvidenceColumn({
       {replace || (
         <>
           {stale && <div className="notice" data-tone="warn" role="status" data-testid="evidence-stale"><p className="notice__body">{stale === "empty" ? "The previous run is not being shown. Run the new prompt to see its evidence." : "The previous run does not match this use case. Run the use case to see its evidence."}</p></div>}
-          {visibleDecision && <Decision decision={visibleDecision} />}
+          {visibleDecision && (
+            <div className="verdict" data-verdict={cls} data-testid="verdict-banner">
+              <svg className="verdict__mark" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" strokeWidth="2" /><path d={cls === "allow" ? "m11 18 5 5 10-10" : cls === "deny" ? "m12 12 12 12m0-12L12 24" : cls === "wait" ? "M18 10v9l6 4" : "M12 18h12"} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <strong className="verdict__word">{word}</strong>
+              <p className="verdict__why">{visibleDecision.text}</p>
+            </div>
+          )}
           {!started && (
             <section className="ev-starter card" aria-label="What you will see after the first run" data-testid="evidence-starter">
               <p className="kicker">What you will see after the first run</p>

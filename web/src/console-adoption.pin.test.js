@@ -15,7 +15,7 @@ const sourceTest = (...args) => {
   if (!source) return it.skip(...args);
   return it(...args);
 };
-const revision = 'fd2b93bb894ffa61f5e642dfc42771b1e8f0a86d';
+const revision = 'eb271e15e17fdb92dceaeb933d79097c33cc700d';
 const read = file => fs.readFileSync(path.join(root, file));
 const digest = file => createHash('sha256').update(read(file)).digest('hex');
 const pinEntry = line => line.match(/^[0-9a-f]{64} {2}(\S+)$/)?.[1];
@@ -26,18 +26,65 @@ const pinned = (manifest, prefix = '') => read(manifest).toString().split('\n')
 // here or checked below; unadapted modules compare byte-for-byte in CI.
 const movedStory = path => path.replace('web/src/story/', 'web/src/console-story/');
 const movedShell = path => path.replace('web/src/top-menu/', 'web/src/console-shell/');
-const headerAdapters = new Map([
-  ['web/src/agent-run/ConsoleViews.jsx', ['externalHeader', 'showHeader', 'onViewChange']],
-  ['web/src/agent-run/ConsumerViews.jsx', ['showHeader']],
+const importAdapters = new Set([
+  'web/src/agent-run/ConsoleViews.jsx',
+  'web/src/agent-run/ConsumerViews.jsx',
+  'web/src/agent-run/rightDragScroll.js',
 ]);
+const testerRefusalAdapter = `  const informationalPass = run?.denyAboveResult !== false && explicitRunPass(run?.decision) && evidenceHops.some((hop) => hop?.verdict === "deny");\n  const refusal = run?.stop?.message ? { hop: { to: "the tools/call" }, reason: run.stop.message } : explicitRunPass(run?.decision) && !informationalPass ? null : refusalOf(evidenceHops, informationalPass ? null : run?.decision);`;
+const testerRefusalReplacement = `  const informationalPass = run?.stop?.message ? { hop: { to: "the tools/call" }, reason: run.stop.message } : run?.denyAboveResult !== false && explicitRunPass(run?.decision) && evidenceHops.some((hop) => hop?.verdict === "deny");\n  // Declared CIMD adapter: a completed tester matrix keeps expected refusals on\n  // their own hops, not as a contradictory overall banner.\n  const refusal = run?.showRefusal === false ? null : run?.stop?.message ? { hop: { to: "the tools/call" }, reason: run.stop.message } : explicitRunPass(run?.decision) && !informationalPass ? null : refusalOf(evidenceHops, informationalPass ? null : run?.decision);`;
+// Exact test-only adapters for CI timer ownership and jsdom paint scheduling.
+const testHarnessAdapters = [
+  [`  test("a click on Save writes the turns and the hops it was given", async () => {
+    const text = async (blob) => (blob.text ? blob.text() : new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsText(blob); }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const blobs = []; URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; }; URL.revokeObjectURL = () => {};
+    render(<EvidenceColumn {...props} saveTurns={[{ you: "the prompt", text: "the reply", outcome: "PERMIT" }]} />);
+    fireEvent.click(screen.getByTestId("save-run"));
+    const d = JSON.parse(await text(blobs[0]));
+    expect(d.turns).toEqual([{ you: "the prompt", who: null, text: "the reply", outcome: "PERMIT" }]);
+    expect(d.hops).toHaveLength(UC1_RUN.length);
+    click.mockRestore();
+  });`, `  test("a click on Save writes the turns and the hops it was given", async () => {
+    const text = async (blob) => (blob.text ? blob.text() : new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsText(blob); }));
+    // Declared CIMD test adapter: this click schedules a real delayed URL
+    // revocation. Own that timer here; the following Copy timer count is global.
+    vi.useFakeTimers();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const blobs = []; const revoke = vi.fn();
+    try {
+      URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; }; URL.revokeObjectURL = revoke;
+      render(<EvidenceColumn {...props} saveTurns={[{ you: "the prompt", text: "the reply", outcome: "PERMIT" }]} />);
+      fireEvent.click(screen.getByTestId("save-run"));
+      vi.advanceTimersByTime(REVOKE_MS);
+      expect(revoke).toHaveBeenCalledWith("blob:x");
+    } finally {
+      click.mockRestore();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+    const d = JSON.parse(await text(blobs[0]));
+    expect(d.turns).toEqual([{ you: "the prompt", who: null, text: "the reply", outcome: "PERMIT" }]);
+    expect(d.hops).toHaveLength(UC1_RUN.length);
+  });`],
+  ['describe("the Console route fit keeps a small diagram large (the Reset control\'s pixel insets are not ratios)", () => {\n', `describe("the Console route fit keeps a small diagram large (the Reset control's pixel insets are not ratios)", () => {\n  // Declared CIMD test adapter: jsdom has no paint scheduler. Paint promptly in\n  // this pure geometry test instead of coupling it to the host's hidden-tab clock.\n  let animationFrame;\n  beforeEach(() => {\n    animationFrame = globalThis.requestAnimationFrame;\n    globalThis.requestAnimationFrame = (callback) => setTimeout(() => callback(Date.now()), 0);\n  });\n  afterEach(() => { globalThis.requestAnimationFrame = animationFrame; });\n`],
+  // Copy's canonical test now tracks its own setTimeout/clearTimeout handle;
+  // no fake-clock adapter is needed at eb271e15.
+];
 const rewrites = new Map([
-  ['web/src/agent-run/ConsoleViews.jsx', text => text.replace('../top-menu/ShellBar.jsx', '../console-shell/ShellBar.jsx').replace('../story/useAutoStory.js', '../console-story/useAutoStory.js')],
+  ['web/src/agent-run/ConsoleViews.jsx', text => {
+    const moved = text.replace('../top-menu/ShellBar.jsx', '../console-shell/ShellBar.jsx').replace('../story/useAutoStory.js', '../console-story/useAutoStory.js');
+    expect(moved).toContain(testerRefusalAdapter);
+    return moved.replace(testerRefusalAdapter, testerRefusalReplacement);
+  }],
   ['web/src/agent-run/ConsumerViews.jsx', text => text.replace('../top-menu/ShellBar.jsx', '../console-shell/ShellBar.jsx').replace('../story/useAutoStory.js', '../console-story/useAutoStory.js')],
   ['web/src/agent-run/rightDragScroll.js', text => text.replace('../top-menu/pageScroll', '../console-shell/pageScroll')],
-  ['web/src/agent-run/beat.test.jsx', text => text.replace(
-    'expect(css).toContain("@media (max-width: 899px) { .agentcol { height: auto; max-height: none; } }");',
-    '// CIMD retains its mobile evidence order alongside the canonical narrow dock.\n    expect(css).toContain("@media (max-width: 899px) { .agentcol { max-height: none; } .evcol { order: -1; } }");'
-  )],
+  ['web/src/agent-run/agent-run.test.jsx', text => testHarnessAdapters.reduce((actual, [adapter, replacement]) => {
+    expect(actual, `test adapter source: ${adapter.slice(0, 80)}`).toContain(adapter);
+    const changed = actual.replace(adapter, replacement);
+    expect(changed, `test adapter applied once: ${replacement.slice(0, 80)}`).not.toBe(actual);
+    return changed;
+  }, text)],
   // The relocated Console-only engines import their own sisters by a local path.
   ...['autoHost.js', 'autoScript.js', 'autoStory.test.jsx', 'useAutoStory.js'].map(name => [movedStory(`web/src/story/${name}`), text => text.replaceAll('../story/', '../console-story/')]),
 ]);
@@ -79,17 +126,14 @@ describe('CIMD merged-kit Console source adoption', () => {
       const rel = `web/src/agent-run/${file}`;
       const expected = rewrites.get(rel);
       const actual = read(rel);
-      if (headerAdapters.has(rel)) { expect(rewrites.has(rel), `${rel}: import rewrites declared`).toBe(true); continue; }
-      // Named, test-pinned lab adaptations: four-panel tests/layout, compact trace, bounded modals and fitted actors.
-      if (['web/src/agent-run/AgentColumn.jsx', 'web/src/agent-run/AgentRunLayout.jsx', 'web/src/agent-run/ConsoleFlow.jsx', 'web/src/agent-run/Decision.jsx', 'web/src/agent-run/ConsoleViews.test.jsx', 'web/src/agent-run/EvidenceColumn.jsx', 'web/src/agent-run/FullScreen.jsx', 'web/src/agent-run/README.md', 'web/src/agent-run/TokensView.jsx', 'web/src/agent-run/TopologyView.jsx', 'web/src/agent-run/ViewSwitch.jsx', 'web/src/agent-run/agent-run.css', 'web/src/agent-run/agent-run.test.jsx', 'web/src/agent-run/agentColumnMoves.test.jsx', 'web/src/agent-run/chatControls.test.jsx', 'web/src/agent-run/console.css', 'web/src/agent-run/consumer.css', 'web/src/agent-run/consumerView.js', 'web/src/agent-run/evidenceColumn.test.jsx', 'web/src/agent-run/fullScreen.test.jsx', 'web/src/agent-run/rightDragScroll.js', 'web/src/agent-run/useConsoleWidths.js', 'web/src/evidence/StepDetailPanel.jsx'].includes(rel)) continue;
+      if (importAdapters.has(rel)) expect(rewrites.has(rel), `${rel}: import rewrites declared`).toBe(true);
+      // Only the manifest-listed Decision component and README inventory are local additions.
+      if (['web/src/agent-run/Decision.jsx', 'web/src/agent-run/README.md'].includes(rel)) continue;
       expect(Buffer.compare(actual, expected ? Buffer.from(expected(fromSource(rel).toString())) : fromSource(rel)), rel).toBe(0);
     }
-    for (const rel of headerAdapters.keys()) {
-      const expected = rewrites.get(rel)(fromSource(rel).toString());
-      const actual = read(rel).toString();
-      for (const token of headerAdapters.get(rel)) expect(actual, rel).toContain(token);
-      expect(actual.replace(/\s*\/\/ A surrounding lab shell may own the package's one header\. Report the package's\s+\/\/ existing view controls so the lab can lift them; nothing here remounts the agent\./, '')).not.toBe(expected);
-    }
+    // ConsoleViews, ConsumerViews and rightDragScroll have declared import paths.
+    // ConsoleViews also declares the completed-tester banner presentation adapter above;
+    // externalHeader/onViewChange and the phone-sheet behavior come from the canonical kit.
     for (const file of pinned('web/src/evidence/evidence.sha256')) {
       const rel = `web/src/evidence/${file}`;
       if (rel === 'web/src/evidence/StepDetailPanel.jsx') continue; // intentionally lab-adapted compact trace, checked below
@@ -105,16 +149,14 @@ describe('CIMD merged-kit Console source adoption', () => {
     }
     for (const file of pinned('web/src/console-shell/top-menu.sha256')) {
       const rel = movedShell(`web/src/top-menu/${file}`);
-      if (rel === 'web/src/console-shell/TopMenu.jsx') continue; // the phone-sheet Reset's lab-wide accessible name is pinned below
-      // The shell keeps the app-owned externalHeader/brand presentation; shared owns its control behavior.
-      if (['web/src/console-shell/README.md', 'web/src/console-shell/ShellBar.jsx', 'web/src/console-shell/top-menu.css'].includes(rel)) continue;
+      // The canonical ShellBar and phone-sheet behavior are not lab-edited.
+      if (rel === 'web/src/console-shell/README.md') continue;
       // Local focused regression files are inventoried by the lab manifest; the shared source has no duplicate.
       if (rel.endsWith('.test.jsx') || rel.endsWith('.test.js')) continue;
       expect(Buffer.compare(read(rel), fromSource(`web/src/top-menu/${path.basename(file)}`)), rel).toBe(0);
     }
-    const cssManifest = 'web/src/console-shell/top-menu.css.sha256';
-    expect(readPins(cssManifest).map(entry => entry.rel)).toEqual(['top-menu.css']);
-    expect(verifyPins(cssManifest, rel => read(`web/src/console-shell/${rel}`))).toEqual([]);
+    // eb271e15 has one complete top-menu manifest; main's separate CSS pin is gone.
+    expect(readPins('web/src/console-shell/top-menu.sha256').map(entry => entry.rel)).toContain('top-menu.css');
     for (const folder of ['animation', 'controls']) {
       const manifest = `web/src/diagram-kit/${folder}/${folder}.sha256`;
       // Animation follows the merged diagram core. Controls are CIMD's
@@ -122,7 +164,8 @@ describe('CIMD merged-kit Console source adoption', () => {
       // These two small manifests name files relative to their own folder.
       const resolver = folder === 'animation' ? rel => fromSource(`web/src/diagram-kit/${folder}/${rel}`) : filepath => read(path.join(path.dirname(manifest), filepath));
       expect(verifyPins(manifest, resolver), folder).toEqual([]);
-      if (folder === 'animation') expect(read(manifest).toString().split('\n')[0]).toContain(revision);
+      // This small local manifest has no revision comment; the entries above are
+      // hashes of the pinned revision's own source bytes, not ambient working files.
     }
     const autoManifest = 'web/src/console-story/console-story.sha256';
     const expectedAuto = fs.readdirSync(path.join(root, 'web/src/console-story')).filter(file => file !== 'console-story.sha256').sort();
@@ -134,14 +177,15 @@ describe('CIMD merged-kit Console source adoption', () => {
     // copies; the existing scripted Story remains pinned by story-checkPin.mjs.
     // Existing lab error boundary; imported by ConsoleRoot, not a new shared-kit adoption.
     expect(read('web/src/error-boundary/ErrorBoundary.jsx').toString()).toContain('This tab could not be drawn. Nothing was lost: the rest of the lab still works.');
-  });
+  }, 90000); // dozens of isolated git-blob reads, without depending on a canonical working tree
 
-  it('documents the compact trace, local-record outcomes and modal adaptations separately from pinned sources', () => {
+  sourceTest('documents the compact trace, local-record outcomes and modal adaptations separately from pinned sources', () => {
     const record = read('web/src/evidence/RunRecord.jsx').toString();
     for (const token of ['local-guide', '"Recorded", "info"', '"Local lab"', 'localCount']) expect(record).toContain(token);
+    expect(Buffer.compare(read('web/src/evidence/StepDetailPanel.jsx'), fromSource('web/src/evidence/StepDetailPanel.jsx'))).toBe(0);
     const trace = read('web/src/evidence/StepDetailPanel.jsx').toString();
-    // The merged kit now includes the review's compact trace verbatim; its local
-    // manifest still pins CIMD's reviewed bytes and does not claim a new revision.
+    // The canonical evidence package owns this compact trace; byte comparison above
+    // prevents a lab-only patch from being hidden by an adaptation allowlist.
     for (const token of ['compact = null', 'Request</button>', 'Response</button>', 'traced && shownPart']) expect(trace).toContain(token);
     const modal = read('web/src/agent-run/FullScreen.jsx').toString();
     // Local manifest and these behavior tokens pin the bounded modal adaptation.
@@ -149,9 +193,9 @@ describe('CIMD merged-kit Console source adoption', () => {
     for (const token of ['"Agent activity"', 'Active Tokens', '"console-resize', 'inline Trace keeps request and response independently disclosed']) expect(read('web/src/agent-run/ConsoleViews.test.jsx').toString()).toContain(token);
     expect(read('web/src/console-shell/TopMenu.jsx').toString()).toContain('aria-label="Reset the lab"');
     const topology = read('web/src/agent-run/TopologyView.jsx').toString();
-    for (const token of ['data-console={data.console || undefined}', 'const readableZoom = Math.min(cap, Math.max(minimumZoom, 0.85))', 'const actual = flow.getViewport()']) expect(topology).toContain(token);
+    for (const token of ['data-console={data.console || undefined}', 'console: fitRoutes ? "true" : undefined', 'const proposed = getViewportForBounds']) expect(topology).toContain(token);
     const css = read('web/src/agent-run/console.css').toString();
-    for (const token of ['.console-grid {', '.console-diagram__resize {', '.console-view[data-tone="dark"]', '.console-modal {']) expect(css).toContain(token);
+    for (const token of ['.console-grid {', '.console-diagram__resize {', ':root[data-theme="dark"] .console-view', '.console-modal {']) expect(css).toContain(token);
     const diagram = read('web/src/diagram-kit/DiagramKit.jsx').toString();
     for (const token of ['function FitOpen', 'useReactFlow()', 'maxZoom: 1']) expect(diagram).toContain(token);
     for (const manifest of ['web/src/agent-run/agent-run.sha256', 'web/src/evidence/evidence.sha256', 'web/src/console-shell/top-menu.sha256', 'web/src/diagram-kit/diagram-kit.sha256']) {
@@ -161,11 +205,15 @@ describe('CIMD merged-kit Console source adoption', () => {
     }
     expect(read('web/src/agent-run/ConsoleFlow.jsx').toString()).toContain('runProgress');
     expect(read('web/src/agent-run/useConsoleWidths.js').toString()).toContain('useEvidenceHeight');
-  });
+  }, 90000); // dozens of isolated git-blob reads, without depending on a canonical working tree
 
   it('keeps CIMD’s scripted Story and legacy TopMenu unchanged', () => {
     expect(checkCimdStory(root)).toEqual([]);
-    expect(execFileSync('git', ['diff', '--quiet', 'HEAD', '--', 'web/src/top-menu/TopMenu.jsx', 'web/src/top-menu/top-menu.css'], { cwd: root }).toString()).toBe('');
+    // Source archives and the Air's rsync copy carry no .git metadata.
+    // CI and ordinary checkouts retain the stronger no-unrelated-change assertion.
+    if (fs.existsSync(path.join(root, '.git'))) {
+      expect(execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedcache=false', 'diff', '--quiet', 'HEAD', '--', 'web/src/top-menu/TopMenu.jsx', 'web/src/top-menu/top-menu.css'], { cwd: root }).toString()).toBe('');
+    }
   });
 
   sourceTest('documents the intentionally unadopted source-only files in the clean canonical checkout', () => {

@@ -337,7 +337,7 @@ describe('H2 2026 tab inside the app', () => {
   it('is a tab; the release claim is UNVERIFIED in the modal line and in the H2 tab own banner, also in presenter mode; Reset returns the tab to Mock', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(TABS.map((t) => t.id)).toEqual(['chat', 'learn', 'pf', 'lab', 'h2', 'stories', 'talk']);
+    expect(TABS.map((t) => t.id)).toEqual(['console', 'chat', 'details', 'learn', 'pf', 'lab', 'h2', 'stories', 'talk']);
     for (const tab of TABS) {
       await user.click(screen.getByRole('link', { name: tab.label }));
       expect(document.querySelector('.page > .banner')).toBeNull(); // the page-wide banner is gone on every tab
@@ -357,7 +357,7 @@ describe('H2 2026 tab inside the app', () => {
     await screen.findByTestId('mock-table');
     expect(screen.getByRole('button', { name: 'Mock' })).toHaveAttribute('aria-pressed', 'true');
     // presenter mode keeps the H2 tab's own banner and the tab
-    await user.click(screen.getByTestId('presenter'));
+    await user.click(screen.getAllByTestId('presenter').at(-1));
     expect(screen.getByTestId('h2-banner')).toHaveTextContent('Ping release claim, UNVERIFIED on our tenant');
     expect(screen.getByTestId('mode-banner')).toBeInTheDocument();
   });

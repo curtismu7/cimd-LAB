@@ -11,7 +11,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 //   - holds: "terminal" (default "pause"): a held hop is shown but nobody resumes it (the lab's simulated hold ends the run), so the reveal does not
 //     stop there, `held` stays false, and `done` / Replay / Save come at the end.
 //   - Hops with verdict "skip" (steps not in this run) are not paced: they appear in the same step as the hop before them.
-// Returns { shown, revealed, total, playing, done, held, last, toggle, replay, skip, stepBack, stepForward, speed, setSpeed }.
+// Returns { shown, revealed, total, playing, done, held, unresolvedHeld, last, toggle, replay, skip, stepBack, stepForward, speed, setSpeed }.
+// unresolvedHeld remembers the seen hold when Step back moves the cursor; only changed evidence or a new run clears it.
 const DEFAULT_MS = 650;
 const instant = () => {
   try {
@@ -38,12 +39,14 @@ export function useRevealedHops({ hops = [], runKey = "", intervalMs = DEFAULT_M
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(intervalMs);
   const [settled, setSettled] = useState(runKey); // the run whose reveal state is on screen: `done` is never true for a run that has only just started (a stale 'done' from the run before)
+  const [unresolvedHeld, setUnresolvedHeld] = useState(false);
   const timer = useRef(null);
   const at = useRef(hops.length); // the position as the ticks see it, so a tick never runs past a hold or the end before React re-renders
   const paused = useRef(false); // stopped on a hold, so a later change of that hop resumes
+  const heldRun = useRef(null); // preserve a seen hold while its cursor moves; only changed evidence or a run key clears it
   const justReset = useRef(false); // the run just (re)started in this commit: the hops-changed effect must not mistake it for an answered hold
   const inspecting = useRef(false); // Prev owns its cursor on every view, so the recorded hold cannot undo that inspection.
-  const stoppedByVisitor = useRef(false); // Pause and manual stepping stop endpoint continuation
+  const stoppedByVisitor = useRef(false); // Pause, Skip and manual stepping stop endpoint continuation
   const previousLength = useRef(hops.length);
   const holdAwaitingAnswer = useRef(null); // the observed approval's cursor, not its polling snapshot's identity
   const initializedHold = useRef(null); // the reset effect's cursor, before the state update reaches the next effect
@@ -53,10 +56,14 @@ export function useRevealedHops({ hops = [], runKey = "", intervalMs = DEFAULT_M
   at.current = revealed;
   const fresh = settled === runKey; // false only on the one render in which a new run starts, before the reset effect has run
   const held = pause && !inspecting.current && fresh && revealed > 0 && isHold(hops[revealed - 1]);
-
+  if (heldRun.current !== null && heldRun.current.key !== runKey) heldRun.current = null;
+  // Keep the old hold until the evidence effect sees its answer. Clearing it during render
+  // erases the identity needed to resume, especially after Step back in instant mode.
+  if (held) heldRun.current = { key: runKey, at: revealed - 1 };
+  useEffect(() => { setUnresolvedHeld(heldRun.current !== null); });
   // A new run (or the first) plays from the first hop; a cleared run shows nothing.
   useEffect(() => {
-    stop(); paused.current = false; inspecting.current = false; stoppedByVisitor.current = false; justReset.current = true; previousLength.current = hops.length; holdAwaitingAnswer.current = null; initializedHold.current = null;
+    stop(); paused.current = false; inspecting.current = false; stoppedByVisitor.current = false; justReset.current = true; previousLength.current = hops.length; holdAwaitingAnswer.current = null; initializedHold.current = null; heldRun.current = null;
     setSettled(runKey);
     if (!hops.length) { at.current = 0; setRevealed(0); setPlaying(false); return; }
     if (instant() || animateRef.current === false) {
@@ -81,9 +88,14 @@ export function useRevealedHops({ hops = [], runKey = "", intervalMs = DEFAULT_M
       initializedHold.current = null;
       return;
     }
-    if (inspecting.current) { holdAwaitingAnswer.current = null; return; }
-    const waiting = holdAwaitingAnswer.current;
+    const waiting = heldRun.current !== null
+      ? { index: heldRun.current.at, verdict: hops[heldRun.current.at]?.verdict }
+      : holdAwaitingAnswer.current;
     const answered = Boolean(waiting && !isHold(hops[waiting.index]));
+    // An unanswered hold remembers its place during Step back. An actual answer clears
+    // inspection and continues only when evidence changes, not on a polling snapshot.
+    if (inspecting.current && !answered) { holdAwaitingAnswer.current = null; return; }
+    if (answered) { heldRun.current = null; setUnresolvedHeld(false); inspecting.current = false; stoppedByVisitor.current = false; paused.current = false; }
     if (waiting) {
       const hop = hops[waiting.index];
       // A genuine answer clears an earlier Step stop; unchanged records still cannot take over its cursor.
@@ -97,6 +109,7 @@ export function useRevealedHops({ hops = [], runKey = "", intervalMs = DEFAULT_M
     if (held) return;
     if (!answered && !paused.current && !continueImmediate && !continueAnimated) return;
     paused.current = false;
+    // Step back preserves paused.current: answering an inspected hold continues from its cursor.
     if (instant() || animateRef.current === false) { const h = holdAt(hops.slice(revealed)); at.current = h >= 0 ? revealed + h + 1 : hops.length; setRevealed(at.current); paused.current = h >= 0; return; }
     if (revealed < hops.length) setPlaying(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,7 +167,7 @@ export function useRevealedHops({ hops = [], runKey = "", intervalMs = DEFAULT_M
   // Manual moves stop the clock before updating the same cursor the interval reads: a queued tick cannot advance
   // past the requested hop. Moving back is not an answer to a hold, but does allow choosing another one explicitly.
   const stepBack = useCallback(() => {
-    stop(); paused.current = false; inspecting.current = true; stoppedByVisitor.current = false; holdAwaitingAnswer.current = null; setPlaying(false);
+    stop(); inspecting.current = true; stoppedByVisitor.current = false; holdAwaitingAnswer.current = null; setPlaying(false);
     at.current = Math.max(0, Math.min(at.current, hops.length) - 1);
     setRevealed(at.current);
   }, [hops.length]);
@@ -174,7 +187,7 @@ export function useRevealedHops({ hops = [], runKey = "", intervalMs = DEFAULT_M
 
   // On the render in which a new run starts nothing of the run before is shown (no flash of all its hops, no stale Now line, no Replay / Save enabled).
   return {
-    shown: fresh ? hops.slice(0, revealed) : [], revealed: fresh ? revealed : 0, total: hops.length, playing: fresh && playing, held,
+    shown: fresh ? hops.slice(0, revealed) : [], revealed: fresh ? revealed : 0, total: hops.length, playing: fresh && playing, held, unresolvedHeld: heldRun.current !== null || unresolvedHeld,
     done: fresh && hops.length > 0 && revealed >= hops.length && !held, last: fresh ? hops[revealed - 1] || null : null,
     toggle, replay, skip, stepBack, stepForward, speed, setSpeed,
   };

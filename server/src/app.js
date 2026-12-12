@@ -20,7 +20,8 @@ import { shelfInfo } from './shelfLink.js';
 import { RunObsError } from './runObservability.js';
 import { storyResponse } from './storyRoute.js';
 import { createRunLog, buildRunRecord, probeEvent, KINDS, OFFERED, NO_RUN } from './runLog.js';
-import { EXAMPLES, MAX_PROMPT, routeChatPrompt, createChatResponse, ChatRefused, gatewayChatResult, pfChatResult } from './chat.js';
+import { EXAMPLES, MAX_PROMPT, GATEWAY_REFUSAL_PROMPT, GATEWAY_REFUSAL_INPUT, routeChatPrompt, createChatResponse, ChatRefused, gatewayChatResult, pfChatResult } from './chat.js';
+import { buildRun } from './runSteps.js';
 
 const DEMO = { id: 'cimd-lab', name: 'CIMD Lab', version: '0.1.0' };
 const MAX_PASTED_BYTES = 16 * 1024;
@@ -350,7 +351,7 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
         const remote = publicOrigin ? new URL(publicOrigin) : new URL(origin);
         const internal = { host: remote.host, 'x-forwarded-host': remote.host, ...(publicOrigin ? { 'x-forwarded-proto': 'https' } : {}) };
         // Loopback binding only: never proxy through the container's inbound listen address or a visitor host.
-        const upstream = await selfFetchImpl(`${origin}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cimd-chat-workspace': delegation.token, ...internal }, ...(kind === 'gateway' ? { body: JSON.stringify({ ...SIM_DEFAULTS, allowlist: [...SIM_DEFAULTS.allowlist] }) } : kind === 'pf-probe' ? { body: JSON.stringify({ confirm: true, preset: 'client.dev' }) } : {}), signal: AbortSignal.any([delegation.signal, AbortSignal.timeout(20000)]) });
+        const upstream = await selfFetchImpl(`${origin}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cimd-chat-workspace': delegation.token, ...internal }, ...(kind === 'gateway' ? { body: JSON.stringify(req.body.message.trim() === GATEWAY_REFUSAL_PROMPT ? { ...GATEWAY_REFUSAL_INPUT, allowlist: [...GATEWAY_REFUSAL_INPUT.allowlist] } : { ...SIM_DEFAULTS, allowlist: [...SIM_DEFAULTS.allowlist] }) } : kind === 'pf-probe' ? { body: JSON.stringify({ confirm: true, preset: 'client.dev' }) } : {}), signal: AbortSignal.any([delegation.signal, AbortSignal.timeout(20000)]) });
         const text = await upstream.text();
         if (!upstream.headers.get('content-type')?.includes('application/json') || text.length > 160000) return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab returned an invalid response. Nothing is claimed; open its existing tab or retry.' });
         try { response = { status: upstream.status, headers: { 'x-run-id': upstream.headers.get('x-run-id') }, body: JSON.parse(text) }; } catch { return res.status(502).json({ error: 'lab_flow_failed', message: 'The lab returned invalid JSON. Nothing is claimed; open its existing tab or retry.' }); }
@@ -366,7 +367,12 @@ export function createApp({ port, env = process.env, fetchImpl = fetch, selfFetc
         : kind === 'gateway' ? gatewayChatResult(response.body, { source, runId: response.headers['x-run-id'] })
           : pfChatResult(response.body, { source, runId: response.headers['x-run-id'] });
       if (answer.kind === 'error') return res.status(502).json({ error: 'lab_flow_failed', message: answer.text });
-      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok: (kind !== 'pf-probe' || response.body.verdict === 'accepted') && answer.summary?.outcome !== 'refused' && (kind !== 'tester' || answer.summary?.passed === answer.summary?.total), headline: kind === 'pf-probe' ? 'PingFederate · response received' : answer.label, detail: kind === 'pf-probe' ? response.body.verdict : kind === 'tester' && answer.summary ? `${answer.summary.passed} of ${answer.summary.total} matched` : answer.summary ? `${answer.summary.outcome}${answer.summary.via ? ` via ${answer.summary.via}` : ''}` : null }, steps: answer.steps ?? [], observation: answer.observationKind && answer.runId ? { kind: answer.observationKind, runId: answer.runId } : null });
+      const details = buildRun({ kind, data: response.body, source, runId: response.headers['x-run-id'] });
+      const ok = kind === 'pf-probe'
+        ? response.body.verdict === 'accepted'
+        : kind === 'tester' ? details.outcome === 'PERMIT' && answer.summary?.passed === answer.summary?.total
+          : details.outcome === 'PERMIT' && answer.summary?.outcome !== 'refused';
+      return res.set('Cache-Control', 'no-store').json({ mode: 'mock', reply: answer.text, run: { ok, kind, headline: kind === 'pf-probe' ? 'PingFederate · response received' : answer.label, detail: kind === 'pf-probe' ? response.body.verdict : kind === 'tester' && answer.summary ? `${answer.summary.passed} of ${answer.summary.total} matched` : answer.summary ? `${answer.summary.outcome}${answer.summary.via ? ` via ${answer.summary.via}` : ''}` : null, details }, steps: answer.steps ?? [], observation: answer.observationKind && answer.runId ? { kind: answer.observationKind, runId: answer.runId } : null });
     }
     try {
       const answer = await createChatResponse(req.body.message, { source });

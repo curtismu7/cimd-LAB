@@ -222,6 +222,7 @@ describe('Learn tabs with the real App and Story engine', () => {
   it('advances, goes Back, replays and restarts through the real nested tabs and bubble targets', async () => {
     const user = userEvent.setup();
     sessionStorage.setItem('cimd-mode-seen-mock', '1');
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 80, top: 160, right: 620, bottom: 440, width: 540, height: 280, x: 80, y: 160 });
     vi.stubGlobal('fetch', vi.fn(async (url) => {
       if (url === '/api/info') return { ok: true, status: 200, json: async () => ({ source: 'mock', realAvailable: false }) };
       if (url === '/api/auth/real/config') return { ok: true, status: 200, json: async () => ({ available: false }) };
@@ -253,6 +254,7 @@ describe('Learn tabs with the real App and Story engine', () => {
       await storyAt(story, 'learn_math');
       await selectedTopic('Registration problem');
       expect(screen.getByTestId('registration-math')).toBeInTheDocument();
+      // The shared overlay clamps to real geometry; this test supplies visible element rects at its outer level.
       expect(document.querySelector('.story-hl')).not.toBeNull();
       expect(document.querySelector('.story-bub h3')).toHaveTextContent(caps.steps.learn_math.title);
       expect(document.querySelector('.view h2[data-n="1"]')).toBeNull();

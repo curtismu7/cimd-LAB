@@ -7,12 +7,14 @@ import { actorOf, readsReal, txt } from "./lanes";
 // (a reply back to the caller, or a recorded 2xx/3xx answer). A refusal (4xx), hold, approval, failure (5xx or error) or skipped hop keeps its own word.
 const OTHER = { deny: ["Refused", "bad"], held: ["Held", "warn"], obligation: ["Needs approval", "warn"], error: ["Failed", "bad"], skip: ["Not run", "info"] };
 export function outcomeOf(h, hops) {
+  // CIMD's local-guide hop is a returned record, not an HTTP request: never imply that one was sent.
+  // A local probe's returned 2xx/3xx is recorded evidence, not authorization or sign-in success.
+  if (h.kind === "local-guide" && !OTHER[h.verdict] && (!h.response?.status || (h.response.status >= 200 && h.response.status < 400))) return ["Recorded", "info"];
   if (OTHER[h.verdict]) return OTHER[h.verdict];
   const call = callOf(h, hops);
   const status = Number(call.response?.status ?? h.response?.status);
   if (status >= 500) return ["Failed", "bad"]; // the server broke: not a decision
   if (status >= 400) return ["Refused", "bad"];
-  if (h.kind === 'local-guide') return ["Recorded", "info"];
   if (call.kind === "answer" || (status >= 200 && status < 400)) return ["Allowed", "ok"];
   return ["Sent", "sent"];
 }
@@ -22,9 +24,9 @@ export default function RunRecord({ hops = [], selected = null, onSelect }) {
   // Real only when every step that ran came from a real call (criterion 15); some real and some mock is Mixed, and each mock row says Simulated.
   const ran = hops.filter((h) => h.verdict !== "skip");
   const realCount = ran.filter((h) => h.source === "real").length;
-  const localCount = ran.filter((h) => h.source === "lab").length;
+  const localCount = ran.filter((h) => h.kind === "local-guide" || h.source === "lab").length;
   const real = realCount > 0 && realCount === ran.length ? "true" : realCount > 0 ? "mixed" : "false";
-  const badge = real === "true" ? "Real" : real === "mixed" ? `Mixed: ${realCount} of ${ran.length} steps real` : localCount === ran.length ? "Local lab" : localCount ? `Local lab: ${localCount} of ${ran.length} steps` : "Simulated";
+  const badge = real === "true" ? "Real" : real === "mixed" ? `Mixed: ${realCount} of ${ran.length} steps real` : localCount === ran.length ? "Local lab" : "Simulated";
   const callCell = (h) => {
     const call = callOf(h, hops);
     if (call.kind === "answer") return `${statusOf(call) || "reply"} to ${answeredRef(call)}`;
@@ -49,7 +51,7 @@ export default function RunRecord({ hops = [], selected = null, onSelect }) {
               <tr key={h.n} aria-current={h.n === selected ? "step" : undefined} onClick={() => onSelect?.(h.n)} data-testid={`rr-row-${h.n}`} data-hop-index={h.n}>
                 <td><button type="button" className="rr__n" onClick={(e) => { e.stopPropagation(); onSelect?.(h.n); }} aria-label={`Step ${h.n}: show it`}>{h.n}</button></td>
                 <td>{actorOf(h.from, readsReal(h, hops)).label} to {actorOf(h.to, readsReal(h, hops)).label}</td>
-                <td>{txt(h.title)}{(real === "mixed" || (localCount > 0 && localCount < ran.length)) && h.source !== "real" && h.verdict !== "skip" && <> <span className="rr__sim">{h.source === 'lab' ? 'Local lab' : 'Simulated'}</span></>}</td>
+                <td>{txt(h.title)}{real === "mixed" && h.source !== "real" && h.verdict !== "skip" && <> <span className="rr__sim">Simulated</span></>}</td>
                 <td><code className="rr__call">{callCell(h)}</code></td>
                 <td>{(() => { const [word, state] = outcomeOf(h, hops); return <span className="rr__out" data-state={state}><span aria-hidden="true">●</span> {word}</span>; })()}</td>
               </tr>

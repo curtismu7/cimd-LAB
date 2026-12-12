@@ -2,7 +2,7 @@
 // React Flow does not render edges in jsdom (nothing is measured), so the arrow's own drawing is checked in a real browser.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ReactFlow } from "@xyflow/react";
+import { ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { ArrowNoLabel, EdgeLabels, FitOpen, Passport, PassportActions } from "./DiagramKit.jsx";
 import { boxPassport, sidePoint } from "./diagramKit.js";
 
@@ -23,6 +23,25 @@ const mount = (extra = {}) => render(
 );
 const label = (id) => screen.getByTestId(`dk-label-${id}`);
 
+function Adapter({ fitView }) {
+  Object.assign(useReactFlow(), { fitView });
+  return null;
+}
+
+describe("FitOpen", () => {
+  it("fits the expanded actor and the whole route through the supplied adapter", async () => {
+    const fitView = vi.fn();
+    const { rerender } = render(<ReactFlowProvider><Adapter fitView={fitView} /><FitOpen open={null} fitView={fitView} closePadding={0.17} /></ReactFlowProvider>);
+    rerender(<ReactFlowProvider><Adapter fitView={fitView} /><FitOpen open="agent" fitView={fitView} closePadding={0.17} /></ReactFlowProvider>);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 140)));
+    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: "agent" }], padding: 0.2, maxZoom: 1, duration: 250 });
+    rerender(<ReactFlowProvider><Adapter fitView={fitView} /><FitOpen open={null} fitView={fitView} closePadding={0.17} /></ReactFlowProvider>);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 140)));
+    expect(fitView).toHaveBeenLastCalledWith({ padding: 0.17, maxZoom: 1, duration: 250 });
+    expect(fitView).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("EdgeLabels", () => {
   it("draws one label per arrow that has text, in a layer above the boxes", () => {
     mount();
@@ -34,6 +53,36 @@ describe("EdgeLabels", () => {
     expect(label("e1").className).toContain("dk-label--on"); expect(label("e1").style.zIndex).toBe("3");
     expect(label("e0").className).not.toContain("dk-label--on"); expect(label("e0").style.zIndex).toBe("1");
     expect(label("e2").className).toContain("dk-label--dim"); expect(label("e2").className).toContain("dk-label--sel");
+  });
+  it("uses an item's supplied coordinates and retains automatic placement for the others", () => {
+    mount({ items: [{ ...items[0], at: { x: 37, y: -24 } }, items[1]] });
+    const supplied = label("e0");
+    expect(supplied.style.transform).toContain("translate(37px, -24px)");
+    expect(supplied.style.transform).toContain("translate(-50%, -50%)");
+    const automatic = label("e1").style.transform;
+    expect(automatic).toContain("translate");
+    expect(automatic).not.toBe(supplied.style.transform);
+  });
+  it("moves a supplied phone center that an unrelated operation crosses", () => {
+    mount({ items: [
+      { id: "crossing", text: "Push", source: "a", target: "b", sourceHandle: "t", targetHandle: "t", straight: true },
+      { id: "reply", text: "Answer", source: "a", target: "b", sourceHandle: "r", targetHandle: "l", at: { x: 190, y: 0 } },
+    ] });
+    // The requested center covers the straight top-to-top operation from x=90
+    // to x=490 at y=0. It must yield, not bypass the scorer through `at`.
+    expect(label("reply").style.transform).not.toContain("translate(190px, 0px)");
+    expect(label("reply").style.transform).toContain("translate");
+  });
+  it("moves a supplied phone center that an unlabeled painted route crosses", () => {
+    mount({ items: [
+      { id: "painted", text: "", source: "a", target: "b", sourceHandle: "r", targetHandle: "l", straight: true },
+      { id: "reply", text: "Answer", source: "b", target: "a", sourceHandle: "l", targetHandle: "r", at: { x: 200, y: 30 } },
+    ] });
+    // Absence of a caption does not remove the painted segment. The reserved
+    // center covers that segment, which must participate in collision scoring.
+    expect(label("reply").style.transform).not.toContain("translate(200px, 30px)");
+    expect(label("reply").style.transform).toContain("translate");
+    expect(screen.queryByTestId("dk-label-painted")).toBeNull();
   });
   it("passes an item's style through (the sender's lane colour, kit round 3) and keeps its own placement and stacking", () => {
     cleanup();
@@ -58,22 +107,6 @@ describe("EdgeLabels", () => {
     mount();
     const spots = ["e0", "e1", "e2"].map((id) => label(id).style.transform);
     expect(new Set(spots).size).toBe(3); // three arrows between the same two boxes do not share one spot
-  });
-});
-
-describe("FitOpen", () => {
-  it("injects only Console's close fitting; opening remains focused and the default is ordinary node fitting", () => {
-    vi.useFakeTimers();
-    const fitView = vi.fn();
-    const { rerender, unmount } = render(<ReactFlow nodes={nodes} edges={[]}><FitOpen open="a" fitView={fitView} /></ReactFlow>);
-    act(() => { vi.advanceTimersByTime(120); });
-    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: "a" }], padding: 0.2, maxZoom: 1, duration: 250 });
-    rerender(<ReactFlow nodes={nodes} edges={[]}><FitOpen open={null} fitView={fitView} /></ReactFlow>);
-    act(() => { vi.advanceTimersByTime(120); });
-    expect(fitView).toHaveBeenCalledWith({ padding: 0.12, maxZoom: 1, duration: 250 });
-    unmount();
-    // The existing Details integration covers the no-adapter default and its maxZoom contract.
-    vi.useRealTimers();
   });
 });
 
@@ -209,6 +242,11 @@ describe("ArrowNoLabel", () => {
     expect(path.getAttribute("marker-end")).toBe("url(#m)");
     expect(path.style.stroke).toBe("red");
   });
+  it("renders a supplied straight descriptor with React Flow's actual straight geometry", () => {
+    const { container } = render(<svg><ArrowNoLabel id="h2" sourceX={100} sourceY={40} targetX={200} targetY={70} sourcePosition="right" targetPosition="left" data={{ straight: true }} /></svg>);
+    expect(container.querySelector("path.react-flow__edge-path").getAttribute("d")).toBe("M 100,40L 200,70");
+  });
+
   it("draws a same-side detour with the edge's own sag (data.sag)", () => {
     const { container } = render(<svg><ArrowNoLabel id="h2" sourceX={0} sourceY={100} targetX={600} targetY={100} sourcePosition="top" targetPosition="top" data={{ sag: 90 }} /></svg>);
     const d = container.querySelector("path.react-flow__edge-path").getAttribute("d");

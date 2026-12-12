@@ -105,6 +105,17 @@ describe("automatic reveal", () => {
     expect(result.current.revealed).toBe(7);
   });
 
+  it("clears the unresolved final animated hold after playback has stopped", () => {
+    vi.useFakeTimers(); vi.stubEnv("MODE", "production");
+    const waiting = [{ n: 1, verdict: "ok" }, { n: 2, verdict: "held" }];
+    const { result, rerender } = renderHook((props) => useRevealedHops(props), { initialProps: { hops: waiting, runKey: "final-hold", intervalMs: 100 } });
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(result.current.unresolvedHeld).toBe(true);
+    expect(result.current.playing).toBe(false);
+    rerender({ hops: waiting.map((hop) => ({ ...hop, verdict: "ok" })), runKey: "final-hold", intervalMs: 100 });
+    expect(result.current.unresolvedHeld).toBe(false);
+  });
+
   it("stops on the tick that reaches a held hop, before effect cleanup", () => {
     vi.useFakeTimers(); vi.stubEnv("MODE", "production");
     const { result } = automatic();
@@ -292,6 +303,19 @@ describe("automatic reveal", () => {
     expect(result.current.shown.map((hop) => hop.n)).toEqual([1, 2, 3]);
   });
 });
+
+  it(" clears an unresolved hold on Reset even when it was first revealed at the initial cursor", () => {
+    const waiting = [{ n: 1, verdict: "held" }, { n: 2, verdict: "ok" }];
+    const { result, rerender } = renderHook((props) => useRevealedHops(props), { initialProps: { hops: waiting, runKey: "before-reset", animate: false } });
+    expect(result.current.unresolvedHeld).toBe(true);
+    act(() => result.current.stepBack());
+    expect(result.current.held).toBe(false);
+    expect(result.current.unresolvedHeld).toBe(true);
+    rerender({ hops: [], runKey: "after-reset", animate: false });
+    expect(result.current.unresolvedHeld).toBe(false);
+    expect(result.current.revealed).toBe(0);
+  });
+
 
 describe("manual stepping", () => {
   it("steps onto an approval, then resumes only when its verdict changes", () => {

@@ -43,8 +43,8 @@ const open = async (user, name) => { await user.click(screen.getByRole('link', {
 describe('app shell', () => {
   it('one shell bar holds the linked app name, navigation and controls; the Console below it has no banner', async () => {
     const { container } = render(<App />);
-    await screen.findByRole('heading', { name: 'CIMD Agent Console' });
-    expect(screen.getByTestId('nav-chat')).toHaveAttribute('aria-current', 'page');
+    await screen.findByRole('heading', { name: 'CIMD · Client identity without secrets' });
+    expect(screen.getByTestId('nav-console')).toHaveAttribute('aria-current', 'page');
     const bar = container.querySelector('header.shell-bar');
     expect(container.querySelectorAll('header.shell-bar')).toHaveLength(1);
     expect(bar.querySelector('h1')).toBeNull();
@@ -55,7 +55,7 @@ describe('app shell', () => {
     expect(bar.querySelector('.shell-right')).toContainElement(screen.getByTestId('view-menu'));
     const page = container.querySelector('.console-shell-page');
     expect(page.querySelector('.banner')).toBeNull();
-    expect(screen.getByRole('main', { name: 'CIMD Agent Console' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('data-testid', 'console-view');
     expect(screen.getByRole('region', { name: 'Agent' })).toBeInTheDocument();
   });
 

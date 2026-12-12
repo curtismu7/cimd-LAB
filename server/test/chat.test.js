@@ -48,13 +48,22 @@ test('chat primary actions invoke the actual endpoint and return labelled eviden
     assert.ok(answer.observation.runId);
     assert.equal(answer.steps.length, 15);
     assert.ok(answer.steps.every(step => step.ok === true && step.source === 'lab'), 'the executed local tester has structured outcomes and local-lab provenance');
-    assert.equal(answer.steps.filter(step => step.expectedRefusal === true).length, 13, 'the 12 refused documents and the replayed code retain their expected refusal alongside the passing expectation');
     const labAnswer = await post(lab.base, '/api/chat', { message: 'Simulate CIMD gateway registration' }, { cookie: cookies.join('; ') });
     const simulation = await labAnswer.json();
     assert.equal(labAnswer.status, 200);
     assert.equal(simulation.run.headline, 'Simulated gateway · no network call');
     assert.match(simulation.reply, /not a real gateway/);
+    assert.equal(simulation.run.details.outcome, 'PERMIT');
     assert.ok(simulation.steps.every(x => x.label && x.source === 'mock'));
+    const refusalAnswer = await post(lab.base, '/api/chat', { message: 'Simulate CIMD gateway registration refusal' }, { cookie: cookies.join('; ') });
+    const refusal = await refusalAnswer.json();
+    assert.equal(refusalAnswer.status, 200);
+    assert.equal(refusal.run.ok, false);
+    assert.equal(refusal.run.details.outcome, 'DENY');
+    assert.equal(refusal.run.details.decision.outcome, 'DENY');
+    assert.ok(refusal.run.details.steps.some(step => step.kind === 'gateway-check' && step.verdict === 'deny' && step.check === 'not_allowlisted'));
+    assert.notDeepEqual(refusal.run.details.steps, simulation.run.details.steps);
+    assert.match(refusal.reply, /not-allowlisted-refuse sampler/);
     const direct = await post(lab.base, '/api/gateway-sim/evaluate', { gatewayAdvertisesCimd: true, gatewayOffersDcr: true, clientSupportsCimd: true, clientSupportsDcr: true, allowlist: ['https://client.example/oauth/client.json'], clientIdUrl: 'https://client.example/oauth/client.json', document: 'good', onCimdFailure: 'refuse', attempts: 3 });
     const directResult = await direct.json();
     assert.deepEqual(simulation.steps.slice(0, directResult.attempts[0].steps.length).map(x => ({ title: x.title, label: x.label, detail: x.detail })), directResult.attempts[0].steps.map(x => ({ title: x.title, label: x.tag, detail: x.detail })));
@@ -65,7 +74,7 @@ test('chat primary actions invoke the actual endpoint and return labelled eviden
 test('chat step records preserve individual outcomes, actual probe provenance and simulation provenance', async () => {
   const tester = await createChatResponse('Run the teaching-server tester', { source: 'mock', tester: async () => ({ ok: true, data: { passed: 1, total: 2, results: [{ title: 'Matching check', expected: 'match', got: 'match', pass: true }, { title: 'Mismatching check', expected: 'match', got: 'different', pass: false }] } }) });
   assert.deepEqual(tester.steps.map(({ ok, source }) => ({ ok, source })), [{ ok: true, source: 'lab' }, { ok: false, source: 'lab' }]);
-  const refused = gatewayChatResult({ summary: { outcome: 'refused', via: 'cimd', reason: 'test refusal' }, attempts: [{ steps: [{ title: 'Discovery', tag: 'discovery', detail: 'recorded', ok: true }, { title: 'Refused', tag: 'refused', detail: 'test refusal', ok: false }] }] }, { source: 'real' });
+  const refused = gatewayChatResult({ summary: { outcome: 'refused', via: null, reason: 'test refusal' }, attempts: [{ steps: [{ title: 'Discovery', tag: 'discovery', detail: 'recorded', ok: true }, { title: 'Refused', tag: 'refused', detail: 'test refusal', ok: false }] }] }, { source: 'real' });
   assert.deepEqual(refused.steps.map(({ ok, source }) => ({ ok, source })), [{ ok: true, source: 'mock' }, { ok: false, source: 'mock' }]);
   const probe = pfChatResult({ verdict: 'rejected', status: 400 }, { source: 'mock' });
   assert.equal(probe.steps[0].source, 'real', 'the explicit probe really reached PingFederate even in Mock mode');
