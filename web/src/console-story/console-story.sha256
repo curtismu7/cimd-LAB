@@ -1,4 +1,4 @@
-# Console-only Story prerequisites based on AI-DEMO-Standalone shared/story at a50e01ad9ef98af8a0b62e83e68bd1a193bebedd; CIMD scripted Story remains in web/src/story.
+# Console-only Story prerequisites based on AI-DEMO-Standalone shared/story at fd2b93bb894ffa61f5e642dfc42771b1e8f0a86d; CIMD scripted Story remains in web/src/story.
 b3ddbc21bbd0044519a1759d5bf141f58ba5f38909ec0a8dba6e04b0cd581122  web/src/console-story/StoryBar.jsx
 6a67e0af6f269eeb56c707f8f8c8202bf44115b9f4cb2cbd4b9d7c594194494a  web/src/console-story/StoryToggle.jsx
 248df8841be507a12391d31f7bbd0c40f371b54a73ba8d85692092cb776d20c0  web/src/console-story/autoHost.js

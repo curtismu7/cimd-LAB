@@ -48,6 +48,7 @@ test('chat primary actions invoke the actual endpoint and return labelled eviden
     assert.ok(answer.observation.runId);
     assert.equal(answer.steps.length, 15);
     assert.ok(answer.steps.every(step => step.ok === true && step.source === 'lab'), 'the executed local tester has structured outcomes and local-lab provenance');
+    assert.equal(answer.steps.filter(step => step.expectedRefusal === true).length, 13, 'the 12 refused documents and the replayed code retain their expected refusal alongside the passing expectation');
     const labAnswer = await post(lab.base, '/api/chat', { message: 'Simulate CIMD gateway registration' }, { cookie: cookies.join('; ') });
     const simulation = await labAnswer.json();
     assert.equal(labAnswer.status, 200);

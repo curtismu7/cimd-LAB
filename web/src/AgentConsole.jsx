@@ -42,7 +42,34 @@ export function guideStatus({ busy, turn, source }) {
 
 // CIMD's guide returns its own steps, not the policy/token/call chain of a general MCP agent.
 // Preserve their exact words and status, and never infer permission, a token or an API call.
+export function guideDecision(turn) {
+  if (!turn || turn.working) return null;
+  // A completed tester records its expected denied hop and still passes overall.
+  if (!turn.failed && turn.observation?.kind !== 'h2' && turn.run?.ok !== false) {
+    if (turn.observation?.kind === 'probe' && turn.run?.detail !== 'accepted') return { outcome: 'DENY', text: 'The probe did not complete successfully.' };
+    return { outcome: 'PERMIT', text: 'The local guide completed. Each step retains its own recorded result.' };
+  }
+  if (guideStatus({ turn }) === 'refused') return { outcome: 'DENY', text: 'The lab refused this run.' };
+  return { outcome: 'FAILED', text: 'The local guide or tester did not complete successfully.' };
+}
+
+// Repeated generic checks share geometry, not evidence. Each supplied route is
+// matched to its real returned record and grouped by the immutable supplier.
+export function guideGraph(result) {
+  if (result?.observation?.kind !== 'tester') return GUIDE_FLOW;
+  const hops = guideHops(result);
+  if (!hops.length) return GUIDE_FLOW;
+  return {
+    nodes: [
+      ...GUIDE_FLOW.nodes,
+      { id: 'CIMD lab', label: 'CIMD lab', group: 'Runs the loopback tests', sub: ['Runs the loopback tests', 'Returns a result for each named check'] },
+    ],
+    edges: hops.map(hop => ({ id: `h${hop.n}`, source: hop.from, target: hop.to, label: 'Lab checks' })),
+  };
+}
+
 export function guideHops(result) {
+  const tester = result?.observation?.kind === 'tester';
   return (Array.isArray(result?.steps) ? result.steps : []).filter(step => step && typeof step === 'object').map((step, index) => ({
     n: index + 1,
     from: 'page',
@@ -52,7 +79,11 @@ export function guideHops(result) {
     detail: visible(step.detail ?? ''),
     note: step.detail ? visible(step.detail) : undefined,
     kind: 'local-guide',
-    verdict: step.ok === true ? 'ok' : step.ok === false ? ['h2', 'probe'].includes(result.observation?.kind) ? 'deny' : 'error' : step.verdict === 'rejected' && result.observation?.kind === 'probe' ? 'deny' : 'info',
+    verdict: step.ok === true ? tester && step.expectedRefusal === true ? 'deny' : 'ok' : step.ok === false ? ['h2', 'probe'].includes(result.observation?.kind) ? 'deny' : 'error' : step.verdict === 'rejected' && result.observation?.kind === 'probe' ? 'deny' : 'info',
+    // The tester uses the authored Lab checks routes; other guides retain the
+    // idle named actors without fabricating request evidence.
+    ...(tester ? { from: 'lab', to: 'CIMD lab' } : {}),
+    ...(tester && step.ok === true && step.expectedRefusal === true ? { decision: { outcome: 'deny', reasons: ['Expected refusal matched the returned lab response.'] } } : {}),
     source: step.source === 'real' ? 'real' : step.source === 'mock' ? 'mock' : 'lab',
     ...(step.response && typeof step.response === 'object' ? { response: step.response } : {}),
     // An unconfigured probe's hold is a record of that unavailable configuration, never approval to continue.
@@ -183,6 +214,6 @@ export default function AgentConsole({ source, resetKey, onNavigate, onObserve, 
     step: hop => hop.detail || hop.label,
   };
   return <ConsoleViews agentSlotRef={agentSlotRef} agentLocation={agentLocation} hideAgent={hideAgent} labId={LAB_ID} prompts={GUIDE_PROMPTS} usedPrompts={history.current} busy={busy} promptsEnabled={guideEnabled} onAsk={ask} externalHeader onViewChange={onViewChange} agent={agent}
-    layoutProps={{ evidence, labId: LAB_ID, onStartOver: clear }} graph={hops.length ? undefined : GUIDE_FLOW} run={{ hops, shown: hops, live, selected, onSelect: setSelected, runKey, JsonView, mode: source ?? 'mock', decision: null }} intro={intro}
+    layoutProps={{ evidence, labId: LAB_ID, onStartOver: clear }} graph={!hops.length || current?.observation?.kind === 'tester' ? guideGraph(current) : undefined} run={{ hops, shown: hops, live, selected, onSelect: setSelected, runKey, JsonView, mode: source ?? 'mock', decision: guideDecision(current) }} intro={intro}
     details={(slot) => <main className="ca-page" aria-label="Agent and evidence details"><h1 className="sr-only">CIMD Agent + Evidence</h1>{slot}</main>} />;
 }

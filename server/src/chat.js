@@ -86,7 +86,7 @@ export async function runChatAction({ source, tester, evaluator }) {
     text: `The loopback teaching-server tester finished: ${data.passed} of ${data.total} expected results matched. Passing means this lab behaved as its tester expected—not that a product gateway is compatible.`,
     summary: { passed: data.passed, total: data.total },
     // Executed against this lab's loopback teaching server, not PingFederate or another external product.
-    steps: data.results.slice(0, 64).map((row) => ({ title: String(row.title).slice(0, 300), label: row.pass === true ? 'PASS · lab response' : 'FAIL · lab response', detail: `Expected: ${String(row.expected).slice(0, 400)}. Got: ${String(row.got ?? 'HTTP 200 with a consent request').slice(0, 400)}.`, ok: row.pass === true, source: 'lab' })),
+    steps: data.results.slice(0, 64).map((row) => ({ title: String(row.title).slice(0, 300), label: row.pass === true ? 'PASS · lab response' : 'FAIL · lab response', detail: `Expected: ${String(row.expected).slice(0, 400)}. Got: ${String(row.got ?? 'HTTP 200 with a consent request').slice(0, 400)}.`, ok: row.pass === true, ...(row.pass === true && /refused|invalid_grant/i.test(String(row.expected)) ? { expectedRefusal: true } : {}), source: 'lab' })),
     mode: source,
     runId: testerRun.runId || null,
     observationKind: 'tester',

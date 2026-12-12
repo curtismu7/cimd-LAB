@@ -109,14 +109,14 @@ describe("resize", () => {
     fireEvent.keyDown(s, { key: "End" });
     expect(agentW()).toBe("760px");
     fireEvent.keyDown(s, { key: "Enter" });
-    expect(agentW()).toBe("");
-    expect(work()).not.toHaveAttribute("data-agent-sized");
+    expect(agentW()).toBe("529px");
+    expect(work()).toHaveAttribute("data-agent-sized");
   });
   test("after Enter or a double click resets the width, the separator reports the column's real width (mock v2 acceptance, 2026-12-06)", () => {
-    // the column is as wide as the page draws it: its --agent-w when one is set, else the shared default (471 at this size)
+    // the column is as wide as the page draws it: its --agent-w when one is set, else the measured canonical default (529 at this size)
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box() {
       if (this.dataset?.testid !== "agent-column") return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
-      const w = parseInt(this.closest(".work")?.style.getPropertyValue("--agent-w"), 10) || 471;
+      const w = parseInt(this.closest(".work")?.style.getPropertyValue("--agent-w"), 10) || 529;
       return { left: 0, top: 0, right: w, bottom: 700, width: w, height: 700, x: 0, y: 0 };
     });
     render(<Lab />);
@@ -124,19 +124,19 @@ describe("resize", () => {
     fireEvent.keyDown(s, { key: "End" });
     expect(s).toHaveAttribute("aria-valuenow", "760");
     fireEvent.keyDown(s, { key: "Enter" });
-    expect(s).toHaveAttribute("aria-valuenow", "471");
-    expect(s.getAttribute("aria-valuetext")).toBe("471 pixels wide");
+    expect(s).toHaveAttribute("aria-valuenow", "529");
+    expect(s.getAttribute("aria-valuetext")).toBe("529 pixels wide");
     fireEvent.keyDown(s, { key: "Home" });
     expect(s).toHaveAttribute("aria-valuenow", "320");
     fireEvent.doubleClick(s);
-    expect(s).toHaveAttribute("aria-valuenow", "471");
-    expect(s.getAttribute("aria-valuetext")).toBe("471 pixels wide");
+    expect(s).toHaveAttribute("aria-valuenow", "529");
+    expect(s.getAttribute("aria-valuetext")).toBe("529 pixels wide");
   });
   test("a double click restores the default width", () => {
     render(<Lab />);
     fireEvent.keyDown(sep(), { key: "Home" });
     fireEvent.doubleClick(sep());
-    expect(agentW()).toBe("");
+    expect(agentW()).toBe("529px");
   });
   test("drag sets the width, and it is remembered per lab", () => {
     const { unmount } = render(<Lab labId="/a/" />);
@@ -150,7 +150,7 @@ describe("resize", () => {
     expect(agentW()).toBe("380px");
     cleanup();
     render(<Lab labId="/b/" />);
-    expect(agentW()).toBe("");
+    expect(agentW()).toBe("529px");
   });
   test("re-clamped on every resize: a saved 760px at a 900px window leaves the evidence 380px, and comes back on a wider page", () => {
     localStorage.setItem("agent-run.width:/lab/", "760");
@@ -480,7 +480,7 @@ describe("Story and takes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Float the agent over the page" }));
     story(true);
     expect(screen.getByTestId("agent-column")).not.toHaveClass("agentcol--floating");
-    expect(agentW()).toBe("");
+    expect(agentW()).toBe("529px");
     expect(screen.getByRole("button", { name: "Float the agent over the page" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Open the agent in its own window" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("button", { name: "Float the agent over the page" }));
@@ -509,7 +509,7 @@ describe("Story and takes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Float the agent over the page" }));
     take(true);
     expect(screen.getByTestId("agent-column")).not.toHaveClass("agentcol--floating");
-    expect(agentW()).toBe("");
+    expect(agentW()).toBe("529px");
     expect(screen.getByRole("button", { name: "Open the agent in its own window" })).toHaveAttribute("aria-disabled", "true");
     take(false);
     expect(agentW()).toBe("600px");

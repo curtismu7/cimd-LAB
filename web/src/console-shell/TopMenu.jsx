@@ -26,7 +26,7 @@ import { installPageScroll } from "./pageScroll.js";
  *   demoStory    { value: 'demo'|'story', onChange(v), disabledReason? }; wire with shared/story's useStoryView(prefix)
  *   present      { active, onToggle }
  *   talkTrack    { active, onToggle }
- *   onReset      fn
+ *   onReset      fn; exact false cancels the shared Start over event (a cancelled confirmation)
  *   extra        { node, sheet } (or a bare node, drawn in the row only)
  *   help         { href?, onClick?, label?, title? }; with href the item opens it in a new tab, else it calls onClick (default #readme)
  *   version      string, e.g. "v1.4.2"; the Help menu's "What's new in v1.4.2"
@@ -185,6 +185,12 @@ export default function TopMenu({
   const menuBtn = useRef(null);
   const sheetRef = useRef(null);
   const sheetId = `top-menu-sheet-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  // Desktop and phone run Reset and the agent Start-over bridge exactly once.
+  // CIMD's own AgentColumn reset listener uses this event; protected legacy TopMenu is unchanged.
+  const reset = () => {
+    if (onReset?.() === false) return;
+    try { window.dispatchEvent(new CustomEvent("lab:top-menu-reset")); } catch { /* a headless DOM may not dispatch */ }
+  };
   const onVersionClick = onVersion || (() => setNotesOpen(true));
   const helpKeys = useMenu(helpOpen, setHelpOpen, helpBtn, helpMenu);
   const whoKeys = useMenu(whoOpen, setWhoOpen, whoBtn, whoMenu);
@@ -353,7 +359,7 @@ export default function TopMenu({
           </button>
         )}
         {onReset && (
-          <button type="button" className="tbtn tbtn--squeeze hide-sm" data-testid="reset" data-cat="T5" onClick={onReset} aria-label="Reset the lab" title="Reset the lab"><Icon d={ICONS.reset} /><span className="tbtn__label">Reset</span></button>
+          <button type="button" className="tbtn tbtn--squeeze hide-sm" data-testid="reset" data-cat="T5" onClick={reset} aria-label="Reset the lab" title="Reset the lab"><Icon d={ICONS.reset} /><span className="tbtn__label">Reset</span></button>
         )}
         {extraNode && <span className="top-menu__extra tbtn--lp hide-sm" data-cat="T6">{extraNode}</span>}
         {hasHelpMenu && (
@@ -454,7 +460,7 @@ export default function TopMenu({
           <div className="sheet__tools">
             {present && <button type="button" className="tbtn" aria-pressed={present.active} data-testid="sheet-present" onClick={closeSheet(present.onToggle)}>{present.active ? "Exit present" : "Present"}</button>}
             {talkTrack && <button type="button" className="tbtn" aria-pressed={talkTrack.active} data-testid="sheet-talk-track" onClick={closeSheet(talkTrack.onToggle)}>Talk track</button>}
-            {onReset && <button type="button" className="tbtn" aria-label="Reset the lab" data-testid="sheet-reset" onClick={closeSheet(onReset)}>Reset</button>}
+            {onReset && <button type="button" className="tbtn" aria-label="Reset the lab" data-testid="sheet-reset" onClick={closeSheet(reset)}>Reset</button>}
             {extraSheet && <span className="sheet__extra" onClick={(event) => {
               // An allowlisted extra may be a select or checkbox, not only a navigation button. The lab owns its close behavior.
               if (event.target instanceof Element && event.target.closest("select, input, option, label")) return;
